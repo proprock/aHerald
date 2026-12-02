@@ -964,24 +964,3 @@ AH-327, AH-328 and AH-329 when convenient.
   - This is an outward submission to Seeed: ask the owner before opening the pull request.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
-
-- [ ] **AH-338 — Decide how the HUD refreshes the panel after a turn (aHerald-hud).**
-  Depends on AH-335. Measured on the device: after a turn the full monochrome refresh takes about
-  1.96 s, most of the delay. A partial refresh would be faster but may leave a faint ghost of the old
-  layout until the next full refresh (every 20 partial ones, or the OK button). The owner decides
-  later; measure the partial refresh after a turn first.
-
-  Acceptance: the owner's choice is recorded and, if it changes the refresh, checked by hand.
-
-- [ ] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
-  Depends on AH-325. The HUD's only per-OS code is opening the serial port (termios in
-  `src/unix/serial.rs`, Win32 in `src/windows/`), because the standard library has no serial API.
-  - Compare `serialport` with the current code: what it replaces (open, 8N1, DTR/RTS low, exclusive
-    access, wake-up on read), license, MSRV, binary size, and its Linux `libudev` default (off).
-  - Keep the behaviour the tests pin: a port held by another program is refused as busy, a released
-    port is free at once, and an unplugged device is reported without blocking hooks.
-  - Ask the owner with the comparison before switching; the dependency is justified in the pull request.
-
-  Acceptance: the comparison is recorded in `docs/notes/`; if the owner agrees, the port code is
-  replaced, `tests/hud_serial.rs` passes unchanged and Windows and macOS pass in CI.
-
