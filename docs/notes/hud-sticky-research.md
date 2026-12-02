@@ -140,8 +140,15 @@ has to travel from there.
 
 ## Risks and open questions
 
-- **USB-serial chip.** Seeed's repository does not name it. Whether Windows needs a vendor driver,
-  and whether DTR/RTS reset the ESP32, must be confirmed on the board.
+- **USB-serial chip.** The schematic in Seeed's repository
+  (`hardware/schematics/reTerminal_Sticky_Schematic_diagram_260609.pdf`, block diagram) shows a WCH
+  CH343P bridge on the ESP32-S3R8's UART0. Whether Windows needs WCH's driver, and whether DTR/RTS reset
+  the ESP32, must still be confirmed on the board (AH-331).
+- **Publishing.** Seeed's
+  [Playground registry](https://github.com/Seeed-Projects/reterminal-sticky-playground-registry) builds
+  community firmware from source (`build.system: esp-idf`, `version: v5.4`, `target: esp32s3`,
+  `CONFIG_APP_REPRODUCIBLE_BUILD=y`) and needs a physical-device test record, so the firmware vendors
+  Seeed's components instead of using a submodule (AH-332).
 - **No TLS on the LAN.** Session labels and the read-only token are visible on the network when
   `/v1/hud` is bound to a LAN address. TLS can be revisited if the owner wants it.
 - **Battery.** Polling cost on the 750 mAh battery is unmeasured; the poll interval is a firmware setting.

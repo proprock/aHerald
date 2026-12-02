@@ -54,7 +54,7 @@ most 32 sessions and forgets the one with the oldest `since` first.
 - One frame per line: `AHUD1 <crc32> <json>\n`. `<crc32>` is the IEEE CRC-32 of the JSON bytes, as 8
   lowercase hex digits. A frame whose CRC or JSON fails is dropped. Lines without the `AHUD1 ` prefix
   are the device's log and are ignored.
-- Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":480,"h":800}}` at boot, and
+- Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot.
 - Host to device:
   - the snapshot on every change of `rev`;

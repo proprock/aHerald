@@ -931,6 +931,15 @@ AH-327, AH-328 and AH-329 when convenient.
   - The repository's CI parses AH-324's fixtures. Record its URL and first release here.
 
   Acceptance: the repository exists and builds in CI, and a fixture-driven host test renders each page.
+  - Progress 2026-12-02: [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud), branch
+    `feature/AH-329-firmware`, committed locally and not pushed.
+    - ESP-IDF v5.4.2 `idf.py build` for `esp32s3` succeeds locally with no warnings (app 0xff270 bytes,
+      32% of the partition free).
+    - `make -C test/host test`: 19 host tests passed. They parse the three fixtures and render each
+      page (waiting, needs you, sessions, sessions truncated, quota, stale, token refused, update
+      firmware) to PGM.
+    - The CI workflow (`espressif/idf:v5.4.2`) is written but has not run.
+  - Remaining: push the branch, see CI pass, and record the first release here.
 
 - [ ] **AH-330 — Hand check: USB HUD through RDP COM-port redirection.**
   Depends on AH-325 and AH-329.
@@ -948,3 +957,13 @@ AH-327, AH-328 and AH-329 when convenient.
     over 8 hours at the default poll interval.
 
   Acceptance: one line per OS with its version in `DONE.md`.
+
+- [ ] **AH-332 — Publish the HUD firmware to the Sticky Playground registry.**
+  Depends on AH-329 and AH-331.
+  - Add a `firmwares/aherald-hud/` source contribution, following the registry's
+    `docs/contributing-firmware.md`: `firmware.json` with `build.system: esp-idf`, `version: v5.4` and
+    `target: esp32s3`; a README; a real Sticky photo; and the physical-device test record from AH-331.
+  - This is an outward submission to Seeed: ask the owner before opening the pull request.
+
+  Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
+
