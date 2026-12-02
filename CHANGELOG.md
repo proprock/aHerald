@@ -13,6 +13,10 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 ### Added
 - A **HUD** switch in the tray menu, after Messenger, when `[hud]` is on: off lets go of the serial
   port and stops the HUD until switched on again or the next start (AH-333).
+- The HUD gets the whole tray usage line: an agent still loading or whose fetch failed is listed with
+  that status, an account billed without windows sends its spend line, and the snapshot says whether
+  the tray shows quota remaining or used. Optional protocol v1 fields; firmware 0.1.0 ignores them
+  (AH-334).
 
 ### Fixed
 - On macOS and Linux, a serial port aHerald let go of could stay busy for other programs while

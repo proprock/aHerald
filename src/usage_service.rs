@@ -51,7 +51,8 @@ impl View {
             .get(self.key())
             .or_else(|| snapshot.buckets.values().next())
     }
-    fn status(&self) -> &'static str {
+    /// `current`, `disabled`, `unavailable` or `loading`, as the tray line says it.
+    pub(crate) fn status(&self) -> &'static str {
         if !self.enabled {
             "disabled"
         } else if self
@@ -425,8 +426,11 @@ fn has_no_windows(bucket: &crate::usage::Bucket) -> bool {
         && bucket.secondary.is_none()
         && (bucket.spend.is_some() || bucket.extra_usage.is_some())
 }
-/// `Claude enterprise: spend 0.74 / 100.00 USD (0.74%)`: the usage line for such an account.
-fn spend_only_line(label: &str, bucket: &crate::usage::Bucket) -> Option<String> {
+/// An account billed without windows: `spend` (or `extra` without it), its plan (`enterprise` when
+/// unnamed, cleaned) and the allowance the tray's line shows.
+pub(crate) fn spend_only(
+    bucket: &crate::usage::Bucket,
+) -> Option<(&'static str, String, &crate::usage::Allowance)> {
     if !has_no_windows(bucket) {
         return None;
     }
@@ -435,11 +439,16 @@ fn spend_only_line(label: &str, bucket: &crate::usage::Bucket) -> Option<String>
         (None, Some(extra)) => ("extra", extra),
         (None, None) => return None,
     };
-    let amount = |value: &Option<String>| clean(value.as_deref().unwrap_or("—"));
     let plan = bucket
         .plan_type
         .as_deref()
         .map_or("enterprise".into(), clean);
+    Some((name, plan, allowance))
+}
+/// `Claude enterprise: spend 0.74 / 100.00 USD (0.74%)`: the usage line for such an account.
+fn spend_only_line(label: &str, bucket: &crate::usage::Bucket) -> Option<String> {
+    let (name, plan, allowance) = spend_only(bucket)?;
+    let amount = |value: &Option<String>| clean(value.as_deref().unwrap_or("—"));
     Some(format!(
         "{label} {plan}: {name} {} / {}{}{}",
         amount(&allowance.used),

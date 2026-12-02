@@ -3,8 +3,8 @@
 //! transports (serial, `GET /v1/hud`) only encode what this module builds.
 use crate::{
     agent::Agent,
-    events::{Event, Kind, Source},
     config::UsageDisplay,
+    events::{Event, Kind, Source},
     usage::Window as UsageWindow,
     usage_service::View,
 };
@@ -243,24 +243,49 @@ impl Model {
     /// Sets an agent's quota from what its usage service says, as the tray's line does: the
     /// primary window as the five-hour one, the secondary as the seven-day one. `None` removes it.
     pub fn set_usage(&mut self, agent: Agent, view: Option<&View>) {
-        let bucket = view.and_then(View::bucket);
-        let quota = bucket.map(|b| Quota {
-            five_hour: b.primary.as_ref().and_then(window),
-            seven_day: b.secondary.as_ref().and_then(window),
-            ..Quota::default()
-        });
-        match quota {
-            Some(q) if q.five_hour.is_some() || q.seven_day.is_some() => {
-                self.quota.insert(agent.key(), q);
-            }
-            _ => {
-                self.quota.remove(agent.key());
-            }
-        }
+        let Some(view) = view else {
+            self.quota.remove(agent.key());
+            return;
+        };
+        let bucket = view.bucket();
+        let status = view.status();
+        let spend =
+            bucket
+                .and_then(crate::usage_service::spend_only)
+                .map(|(kind, plan, allowance)| {
+                    let amount = |value: &Option<String>| clean(value.as_deref().unwrap_or("—"));
+                    Spend {
+                        kind: kind.to_owned(),
+                        plan: clean(&plan),
+                        used: amount(&allowance.used),
+                        limit: amount(&allowance.limit),
+                        currency: allowance
+                            .currency
+                            .as_deref()
+                            .map(clean)
+                            .filter(|c| !c.is_empty()),
+                        // Two decimals at most, as the tray shows it, so noise does not move `rev`.
+                        percent: allowance
+                            .percent
+                            .filter(|p| p.is_finite())
+                            .map(|p| (p * 100.0).round() / 100.0),
+                    }
+                });
+        self.quota.insert(
+            agent.key(),
+            Quota {
+                five_hour: bucket.and_then(|b| b.primary.as_ref()).and_then(window),
+                seven_day: bucket.and_then(|b| b.secondary.as_ref()).and_then(window),
+                status: (status != "current").then(|| status.to_owned()),
+                spend,
+            },
+        );
     }
 
     /// How the tray shows quota, `[codex.usage] display`.
-    pub fn set_usage_display(&mut self, _display: UsageDisplay) {}
+    pub fn set_usage_display(&mut self, display: UsageDisplay) {
+        self.display = display;
+    }
 
     /// The snapshot at `now`. Its revision moves only when something but `now` changed.
     pub fn snapshot(&mut self, now: i64) -> Snapshot {
@@ -299,7 +324,13 @@ impl Model {
                 .iter()
                 .map(|(k, q)| ((*k).to_owned(), q.clone()))
                 .collect(),
-            usage_display: None,
+            usage_display: Some(
+                match self.display {
+                    UsageDisplay::Remain => "remain",
+                    UsageDisplay::Used => "used",
+                }
+                .to_owned(),
+            ),
         };
         // Leave room for the largest revision and time a snapshot can carry.
         while snapshot.encode().len() + 40 > MAX_BYTES && snapshot.sessions.pop().is_some() {

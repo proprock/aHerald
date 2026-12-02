@@ -26,7 +26,8 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
   "usage": {
     "claude": {"five_hour": {"used": 23, "resets": 1764680000}, "seven_day": {"used": 41, "resets": 1765000000}},
     "codex": {"five_hour": {"used": 7, "resets": 1764690000}, "seven_day": {"used": 12, "resets": 1765100000}}
-  }
+  },
+  "usage_display": "remain"
 }
 ```
 
@@ -42,7 +43,14 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
 | `more` | Present only when sessions were dropped to keep the size cap: how many. |
-| `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent; an agent with no quota is absent. |
+| `usage.<agent>` | What the tray menu's usage line of that agent shows (AH-334). An agent the tray does not list is absent. |
+| `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent. |
+| `usage.<agent>.status` | Optional: `loading`, `unavailable` or `disabled` while the quota is not current; absent when it is. Windows may then be absent. |
+| `usage.<agent>.spend` | Optional, for an account billed without windows: `kind` (`spend`, or `extra` for extra usage), `plan`, `used`, `limit` (texts as the service gives them, at most 40 characters), `currency` (optional) and `percent` (optional, two decimals at most). |
+| `usage_display` | Optional: `remain` or `used`, how the tray shows quota. `used` above is always the used part; a device showing `remain` subtracts it from 100. It sits outside `usage` because firmware 0.1.0 drops a snapshot whose `usage` holds anything but agent objects. |
+
+Fields marked optional came after firmware 0.1.0, which ignores them; a device reads unknown fields
+as absent.
 
 Sessions are ordered `needs_you`, `working`, `done`, `idle`, then by the most recent `since`. To stay
 within 2048 bytes the sender drops sessions from the end and counts them in `more`. aHerald remembers at

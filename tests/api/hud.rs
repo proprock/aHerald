@@ -2,8 +2,8 @@
 //! snapshot a device reads.
 use aherald::{
     agent::Agent,
-    events::{Event, Kind, Source},
     config::UsageDisplay,
+    events::{Event, Kind, Source},
     hud::{Labels, MAX_BYTES, MAX_SESSIONS, Model, Quota, Snapshot, Spend, State, Window},
     usage::{Allowance, Bucket, Snapshot as UsageSnapshot, Window as UsageWindow},
     usage_service::View,
@@ -229,7 +229,10 @@ fn quota_comes_from_the_usage_bucket_and_unknown_windows_are_absent() {
         }),
         ..Bucket::default()
     };
-    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
+    model.set_usage(
+        Agent::Claude,
+        Some(&view(Agent::Claude, Some(bucket), None)),
+    );
     let snap = model.snapshot(T0);
     assert_eq!(
         snap.usage.get("claude"),
@@ -283,7 +286,11 @@ fn an_agent_whose_fetch_failed_reads_unavailable() {
         Agent::Codex,
         Some(&view(Agent::Codex, None, Some("HTTP 500"))),
     );
-    let quota = model.snapshot(T0).usage.remove("codex").expect("codex listed");
+    let quota = model
+        .snapshot(T0)
+        .usage
+        .remove("codex")
+        .expect("codex listed");
     assert_eq!(quota.status.as_deref(), Some("unavailable"));
     assert_eq!((quota.five_hour, quota.seven_day), (None, None));
 }
@@ -307,8 +314,15 @@ fn an_account_billed_without_windows_sends_its_spend_line() {
         extra_usage: Some(allowance("9", "9")),
         ..Bucket::default()
     };
-    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
-    let quota = model.snapshot(T0).usage.remove("claude").expect("claude listed");
+    model.set_usage(
+        Agent::Claude,
+        Some(&view(Agent::Claude, Some(bucket), None)),
+    );
+    let quota = model
+        .snapshot(T0)
+        .usage
+        .remove("claude")
+        .expect("claude listed");
     assert_eq!(
         quota.spend,
         Some(Spend {
@@ -331,10 +345,20 @@ fn extra_usage_stands_in_when_there_is_no_spend() {
         plan_type: Some("team".into()),
         ..Bucket::default()
     };
-    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
-    let spend = model.snapshot(T0).usage.remove("claude").and_then(|q| q.spend);
+    model.set_usage(
+        Agent::Claude,
+        Some(&view(Agent::Claude, Some(bucket), None)),
+    );
+    let spend = model
+        .snapshot(T0)
+        .usage
+        .remove("claude")
+        .and_then(|q| q.spend);
     let spend = spend.expect("a spend line");
-    assert_eq!((spend.kind.as_str(), spend.plan.as_str()), ("extra", "team"));
+    assert_eq!(
+        (spend.kind.as_str(), spend.plan.as_str()),
+        ("extra", "team")
+    );
 }
 
 #[test]
