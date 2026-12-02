@@ -949,6 +949,16 @@ AH-327, AH-328 and AH-329 when convenient.
   - After the cable comes back, the resident reopens the port only at the next agent event. The owner
     decided on 2026-12-02 to keep that (unplugging is rare and recovery on the next event works); it
     is documented in `docs/configuration.md`. Still to check on Linux: latency.
+  - macOS 26.6 on a Mac mini (Apple Silicon), aHerald 0.20.0, aHerald-hud master after AH-338
+    (2026-12-02): the CH343 enumerates as `USB Single Serial`, `/dev/cu.usbmodem<serial>`, with the
+    built-in driver, no vendor driver. USB works end to end with real Claude Code and Codex hooks
+    (cards and the NEEDS YOU page). Provisioning over the cable succeeded; on battery the device polls
+    `GET /v1/hud` every 60 s, as specified.
+  - Provisioning trap: with agent hooks installed, `aherald --quit` is undone by the next hook, which
+    starts the resident again and it reopens the serial port before `--hud-provision` gets there
+    ("the serial port ... is in use"). Turning HUD off in the tray menu releases the port while the
+    resident keeps running, and provisioning then works. Decide whether `--hud-provision` should
+    ask the resident to release the port itself, or document the tray switch as the way.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain
@@ -964,3 +974,45 @@ AH-327, AH-328 and AH-329 when convenient.
   - This is an outward submission to Seeed: ask the owner before opening the pull request.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
+
+- [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
+  Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
+  - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.
+    `--install-hooks claude --apply` run through the symlink writes the symlink path as `command`.
+    `--uninstall-hooks claude --apply` run through the bundle path leaves those entries, and
+    `--install-hooks claude --apply` through the bundle path then adds a second aHerald entry for each
+    of the 9 events, so every Claude event runs aHerald twice. Uninstalling through the symlink
+    removed the stale entries. Codex `hooks.json` did not end up with duplicates in the same run;
+    find out why the two harnesses differ.
+  - Each `--apply` overwrites the single `*.aherald-backup`, so after two applies the backup no longer
+    holds the file as it was before aHerald touched it.
+  - Started through a symlink (`/opt/homebrew/bin/aherald`), the program does not recognize the app
+    bundle and runs in portable mode: it created `config.toml` and the setup receipt beside the
+    symlink, so `--hud-provision` read a default configuration and asked for `[hud] serial_port`
+    although the bundle's configuration had it. Resolve the executable path before deciding the mode.
+  - Decide how setup recognizes its own entries (for example the canonical executable path, the
+    receipt, or the `--hook` arguments) and whether the backup keeps the first original. Both touch
+    the setup contract in `AGENTS.md`; ask the owner if the choice changes it.
+
+  Acceptance: a test that installs through one path and then installs or uninstalls through another
+  path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
+  for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
+  the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
+
+- [ ] **AH-340 — The serial port is an optional fallback when the HUD also polls over Wi-Fi.**
+  Found on 2026-12-02 (macOS 26.6, aHerald 0.20.0): with the Sticky provisioned and polling over Wi-Fi
+  and the cable unplugged, **Apply** (or a fresh start) shows the error card "HUD: cannot open the serial
+  port … (No such file or directory)". Today a port that cannot be opened is shown once as a card
+  (`docs/configuration.md`), and Apply forgets that the device was there before. The owner decided on
+  2026-12-02 that the serial port is a backup path and must not raise a card while it is missing.
+  - Decide what still deserves a card: for example a port that exists but cannot be opened
+    (permissions, held by another program) versus a port that is simply absent.
+  - Also check on hardware, firmware side (aHerald-hud), once Wi-Fi delivers `200`: whether a `204`
+    reply switches the status bar from `USB` to `WI-FI` (`model_confirm` does not change the source),
+    and whether `stale_after = 60` with the 60 s battery poll interval, plus the 60 s USB freshness
+    window after unplugging, shows `STALE` between polls. Open firmware tickets for what is confirmed.
+
+  Acceptance: with `serial_port` set and the device absent, start, Apply and the HUD tray switch show no
+  card and Wi-Fi keeps working; a port that exists but fails to open still reports once; the guide and
+  `CHANGELOG.md` `[Unreleased]` describe the behaviour; tests cover absent and failing ports on all
+  three platforms.
