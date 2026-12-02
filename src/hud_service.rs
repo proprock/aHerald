@@ -6,6 +6,7 @@ use crate::{
     events::Event,
     hud::{Labels, Model, Snapshot},
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
+    hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
     serial::{Port, Ready, Waker},
     usage::Bucket,
 };
@@ -43,6 +44,10 @@ pub struct Settings {
 
 struct Shared {
     model: Mutex<Model>,
+    /// Relay mode: the upstream's snapshot, shown instead of the model's.
+    relay: Option<Mutex<Relay>>,
+    /// The relay's last poll result, not yet reported by the worker (which owns the notice).
+    relay_result: Mutex<Option<Result<(), String>>>,
     /// `None` only when the OS refused one; then there is no worker to wake.
     waker: Option<Waker>,
     stop: AtomicBool,
@@ -51,6 +56,7 @@ struct Shared {
 pub struct Hub {
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
+    poller: Option<(Arc<Waker>, JoinHandle<()>)>,
 }
 
 impl Shared {
@@ -61,14 +67,26 @@ impl Shared {
     }
 }
 
-fn lock(model: &Mutex<Model>) -> MutexGuard<'_, Model> {
-    model.lock().unwrap_or_else(|e| e.into_inner())
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    /// What the device is shown now: the relay's snapshot while it is fresh, else the model's.
+    fn current(&self) -> Option<Snapshot> {
+        let now = unix_now();
+        match &self.relay {
+            Some(relay) => lock(relay).snapshot(now),
+            None => Some(lock(&self.model).snapshot(now)),
+        }
+    }
 }
 
 impl Hub {
     /// Starts the worker. A waker that cannot be made leaves the hub without a serial link; the
     /// snapshot is still kept.
-    pub fn start(settings: Settings) -> Self {
+    pub fn start(mut settings: Settings) -> Self {
+        let upstream = settings.upstream.take();
         let waker = match Waker::new() {
             Ok(waker) => Some(waker),
             Err(error) => {
@@ -78,31 +96,57 @@ impl Hub {
         };
         let shared = Arc::new(Shared {
             model: Mutex::new(Model::new(settings.labels)),
+            relay: upstream.is_some().then(|| Mutex::new(Relay::new())),
+            relay_result: Mutex::new(None),
             waker,
             stop: AtomicBool::new(false),
+        });
+        let poller = upstream.and_then(|upstream| {
+            let wake = match Waker::new() {
+                Ok(waker) => Arc::new(waker),
+                Err(error) => {
+                    (settings.notice)(&format!("HUD relay: cannot start ({error})"));
+                    return None;
+                }
+            };
+            let (shared, own) = (shared.clone(), wake.clone());
+            Some((
+                wake,
+                std::thread::spawn(move || relay(&shared, &upstream, &own)),
+            ))
         });
         let worker = shared.waker.is_some().then(|| {
             let shared = shared.clone();
             std::thread::spawn(move || work(&shared, settings))
         });
-        Self { shared, worker }
+        Self {
+            shared,
+            worker,
+            poller,
+        }
     }
 
     /// Takes a resident event; never blocks on I/O.
     pub fn observe(&self, event: &Event) {
+        if self.shared.relay.is_some() {
+            return;
+        }
         lock(&self.shared.model).observe(event, unix_now());
         self.shared.wake();
     }
 
     /// Takes an agent's quota; never blocks on I/O.
     pub fn usage(&self, agent: Agent, bucket: Option<&Bucket>) {
+        if self.shared.relay.is_some() {
+            return;
+        }
         lock(&self.shared.model).set_quota(agent, bucket);
         self.shared.wake();
     }
 
     /// The current snapshot; `None` while a relay has none that is fresh.
     pub fn snapshot(&self) -> Option<Snapshot> {
-        Some(lock(&self.shared.model).snapshot(unix_now()))
+        self.shared.current()
     }
 }
 
@@ -112,6 +156,10 @@ impl Drop for Hub {
         self.shared.wake();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
+        }
+        if let Some((waker, poller)) = self.poller.take() {
+            waker.wake();
+            let _ = poller.join();
         }
     }
 }
@@ -128,8 +176,10 @@ fn work(shared: &Shared, settings: Settings) {
     };
     let Some(path) = settings.serial_port.as_deref() else {
         // No serial link: only the names of new sessions, for `GET /v1/hud`.
+        let mut relay_reported = None;
         while !shared.stop.load(Ordering::Acquire) {
             resolve_names(shared, &settings);
+            report_relay(shared, &settings, &mut relay_reported);
             waker.wait(None);
         }
         return;
@@ -144,8 +194,10 @@ fn work(shared: &Shared, settings: Settings) {
     let mut hello = false;
     let mut lines = Lines::default();
     let mut buffer = [0u8; 512];
+    let mut relay_reported = None;
     while !shared.stop.load(Ordering::Acquire) {
         resolve_names(shared, &settings);
+        report_relay(shared, &settings, &mut relay_reported);
         let Some(open) = port.as_mut() else {
             let due = last_try.map_or(Duration::ZERO, |t| {
                 settings.retry.saturating_sub(t.elapsed())
@@ -177,15 +229,18 @@ fn work(shared: &Shared, settings: Settings) {
             }
             continue;
         };
-        let snapshot = lock(&shared.model).snapshot(unix_now());
-        let frame = if hello || sent != Some(snapshot.rev) {
-            Some(snapshot_frame(&snapshot))
-        } else if last_send.elapsed() >= settings.heartbeat {
-            Some(heartbeat_frame(snapshot.now))
-        } else {
-            None
-        };
-        if let Some(frame) = frame {
+        // A relay with nothing fresh sends nothing, not even a heartbeat, so the device goes stale.
+        let snapshot = shared.current();
+        let frame = snapshot.as_ref().and_then(|snapshot| {
+            if hello || sent != Some(snapshot.rev) {
+                Some(snapshot_frame(snapshot))
+            } else if last_send.elapsed() >= settings.heartbeat {
+                Some(heartbeat_frame(snapshot.now))
+            } else {
+                None
+            }
+        });
+        if let (Some(frame), Some(snapshot)) = (frame, &snapshot) {
             if open.write_all(frame.as_bytes(), WRITE_LIMIT).is_err() {
                 port = None;
                 continue;
@@ -211,6 +266,36 @@ fn work(shared: &Shared, settings: Settings) {
             Ok(Ready::Woken | Ready::Timeout) => {}
             Err(_) => port = None,
         }
+    }
+}
+
+/// Polls the upstream until the hub stops, waking the worker after each poll.
+fn relay(shared: &Shared, upstream: &Upstream, own: &Waker) {
+    let Some(relay) = &shared.relay else {
+        return;
+    };
+    while !shared.stop.load(Ordering::Acquire) {
+        // The poll runs on a copy outside the lock, so readers never wait for the network; this
+        // thread is the only writer.
+        let mut copy = lock(relay).clone();
+        let result = poll(upstream, &mut copy, unix_now(), POLL_TIMEOUT);
+        *lock(relay) = copy;
+        let report = match &result {
+            Ok(()) => Some(Ok(())),
+            Err(error) => error.notice().map(Err),
+        };
+        if let Some(report) = report {
+            *lock(&shared.relay_result) = Some(report);
+        }
+        shared.wake();
+        own.wait(Some(POLL_INTERVAL));
+    }
+}
+
+/// Shows the relay's last problem once, from the worker that owns the notice.
+fn report_relay(shared: &Shared, settings: &Settings, reported: &mut Option<String>) {
+    if let Some(result) = lock(&shared.relay_result).take() {
+        crate::notice::report_changed_with(&settings.notice, reported, result);
     }
 }
 
@@ -249,6 +334,13 @@ pub fn start(config: &crate::config::Config) {
         "codex" => codex.as_ref()?.name(id),
         _ => None,
     });
+    let upstream = match relay_upstream(hud, |name| std::env::var(name).ok()) {
+        Ok(upstream) => upstream,
+        Err(error) => {
+            crate::notice::post(&format!("HUD relay: {error}"));
+            None
+        }
+    };
     let hub = Hub::start(Settings {
         serial_port: hud.serial_port.clone(),
         labels: Labels {
@@ -259,12 +351,25 @@ pub fn start(config: &crate::config::Config) {
         retry: Duration::from_secs(5),
         names,
         notice: Box::new(crate::notice::post),
-        upstream: None,
+        upstream,
     });
     for (agent, bucket) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         hub.usage(*agent, bucket.as_ref());
     }
     *running() = Some(hub);
+}
+
+/// The configured upstream with its token taken from the environment; the error names the
+/// variable, never its value.
+fn relay_upstream(
+    hud: &crate::config::Hud,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Option<Upstream>, String> {
+    let (Some(url), Some(token)) = (&hud.upstream, &hud.upstream_token) else {
+        return Ok(None);
+    };
+    let (token, _) = crate::template::expand_env(token, &env)?;
+    Upstream::new(url, token).map(Some)
 }
 
 /// Stops the resident's HUD; its worker ends within a moment.
@@ -295,4 +400,33 @@ pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
 /// The resident's current snapshot, if the HUD runs.
 pub fn snapshot() -> Option<Snapshot> {
     running().as_ref().and_then(Hub::snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hud(token: &str) -> crate::config::Hud {
+        crate::config::Hud {
+            upstream: Some("http://10.0.0.5:47821".into()),
+            upstream_token: Some(token.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_upstream_token_comes_from_the_named_variable() {
+        let upstream = relay_upstream(&hud("${HUD_UP}"), |name| {
+            (name == "HUD_UP").then(|| "a".repeat(64))
+        });
+        assert!(matches!(upstream, Ok(Some(_))));
+    }
+
+    #[test]
+    fn a_missing_token_variable_is_named_in_the_error() {
+        let error = relay_upstream(&hud("${HUD_UP}"), |_| None)
+            .err()
+            .expect("an error");
+        assert!(error.contains("HUD_UP"), "{error}");
+    }
 }

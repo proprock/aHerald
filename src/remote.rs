@@ -210,8 +210,9 @@ fn hud(context: &Context, head: &Head) -> Reply {
         Some(Ok(n)) => n,
         Some(Err(())) => return Reply::status(400),
     };
+    // A relay whose upstream went quiet: no answer, so the device marks its data stale.
     let Some(snapshot) = source() else {
-        return Reply::status(404);
+        return Reply::status(503);
     };
     if snapshot.rev == seen {
         return Reply::status(204);
@@ -780,6 +781,16 @@ mod tests {
     fn a_malformed_hud_poll_is_refused(#[case] target: &str) {
         let (_remote, addr) = listen_hud();
         assert_eq!(get(addr, Some(HUD_TOKEN), target).0, 400);
+    }
+
+    #[test]
+    fn a_hud_with_nothing_fresh_to_show_is_unavailable() {
+        let (context, _) = context("");
+        let mut context = Arc::into_inner(context).unwrap();
+        context.hud_token = Some(HUD_TOKEN.into());
+        context.hud = Some(Arc::new(|| None));
+        let (_remote, addr) = start(Arc::new(context));
+        assert_eq!(get(addr, Some(HUD_TOKEN), "/v1/hud?rev=0").0, 503);
     }
 
     #[test]

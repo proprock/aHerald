@@ -927,6 +927,24 @@ impl Config {
         }) {
             return Err("invalid configuration: hud.serial_port must be a device name such as COM5 or /dev/ttyACM0".into());
         }
+        match (&self.hud.upstream, &self.hud.upstream_token) {
+            (None, None) => {}
+            (Some(url), Some(token)) => {
+                crate::hud_relay::check_url(url)?;
+                let name = token
+                    .strip_prefix("${")
+                    .and_then(|rest| rest.strip_suffix('}'))
+                    .filter(|name| is_variable_name(name));
+                if name.is_none() {
+                    return Err("invalid configuration: hud.upstream_token must be ${NAME} of an environment variable that holds the token, not the token".into());
+                }
+            }
+            _ => {
+                return Err(
+                    "invalid configuration: hud.upstream and hud.upstream_token go together".into(),
+                );
+            }
+        }
         for sink in &self.forward.sinks {
             sink.validate()?;
         }

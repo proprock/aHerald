@@ -288,3 +288,39 @@ mod provisioning {
         assert!(error.contains("aherald --quit"), "{error}");
     }
 }
+
+#[test]
+fn a_relay_whose_upstream_went_quiet_stops_confirming_so_the_device_goes_stale() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // One answer with a one-second freshness, then the upstream is gone.
+    std::thread::spawn(move || {
+        let body = r#"{"v":1,"rev":5,"now":1000,"stale_after":1,"sessions":[],"usage":{}}"#;
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut chunk = [0u8; 2048];
+            let _ = stream.read(&mut chunk);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let mut device = Device::new();
+    let (mut settings, _) = settings(Some(device.path.clone()), Duration::from_millis(200));
+    settings.upstream = Some(
+        aherald::hud_relay::Upstream::new(
+            &url,
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".into(),
+        )
+        .unwrap(),
+    );
+    let _hub = Hub::start(settings);
+    let first = device.snapshot(WAIT).expect("the upstream snapshot");
+    assert_eq!(first.rev, 1);
+    // Heartbeats while fresh, then silence.
+    std::thread::sleep(Duration::from_millis(1300));
+    while device.next(Duration::from_millis(50)).is_some() {}
+    assert!(device.next(Duration::from_millis(600)).is_none());
+}
