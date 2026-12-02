@@ -998,17 +998,3 @@ AH-327, AH-328 and AH-329 when convenient.
   path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
   for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
   the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
-
-- [ ] **AH-342 — Wi-Fi takes over only a poll interval after USB went stale (aHerald-hud).**
-  Found during AH-341's hardware check on 2026-12-02 (reTerminal Sticky on battery, macOS 26.6).
-  After the cable is pulled, the status bar shows `STALE 1m` for up to a minute before the first
-  Wi-Fi poll turns it to `WI-FI`.
-  - The USB freshness window (`stale_after` of the last USB snapshot, 60 s) equals the time after
-    which the data counts as stale, so `STALE` shows at the moment Wi-Fi may start polling.
-  - The Wi-Fi task then sleeps its fixed interval (15 s on external power, 60 s on battery) before it
-    polls (`main/app/wifi_link.cpp`).
-  - For example, wake the Wi-Fi task when USB stops being fresh, or end the USB window before the
-    data goes stale.
-
-  Acceptance: after unplugging with the device on Wi-Fi, the status bar goes from `USB` to `WI-FI`
-  without showing `STALE`, checked by hand on the Sticky; the timing logic has a host test.

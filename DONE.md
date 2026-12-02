@@ -3,6 +3,22 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-342 — Wi-Fi takes over only a poll interval after USB went stale (aHerald-hud).**
+  After the cable was pulled, `STALE 1m` showed for up to a minute before the first Wi-Fi poll.
+  aHerald-hud pull request #6 (`fix/AH-342-wifi-takeover`).
+  - Causes: USB counted as fresh for all of `stale_after` (60 s), so `STALE` showed just as Wi-Fi was
+    allowed to poll, and the Wi-Fi task then slept its fixed interval (60 s on battery) first.
+  - Fix: USB stays the link for half of `stale_after`, which the host's 20 s heartbeat always renews.
+    `hud::next_poll_in_ms` wakes the Wi-Fi task when that window ends, so its first poll confirms the
+    data about 30 s after the last USB frame. A USB snapshot still takes over at once.
+  - 2026-12-02 **ran locally** (macOS 26.6): `make -C test/host test` passed 38 tests and 246 checks.
+    `usb_wins_while_fresh_and_wifi_takes_over_once_it_is_stale` and
+    `wifi_takes_over_before_the_data_goes_stale` failed on red (`329ec2e`) and pass on green
+    (`800e2ec`). `idf.py build` (ESP-IDF v5.4.2) had no warnings. Firmware CI passed.
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky on battery, macOS 26.6 host): HUD on
+    at 22:45:53, cable pulled. The first Wi-Fi poll came at 22:46:24, and the status bar went from
+    `USB` to `WI-FI` about 30 s after unplugging without showing `STALE`. Polls then came every 60 s.
+
 - [x] **AH-341 — The HUD status bar keeps `USB` after the cable is unplugged (aHerald-hud).**
   Found by AH-340's hardware check. The last data had come over USB, then the cable was pulled. Wi-Fi
   polls answered `204` (host `rev` unchanged) left `USB` on the status bar until the host changed
