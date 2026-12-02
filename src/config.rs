@@ -918,6 +918,11 @@ impl Config {
     }
     fn validate(&self) -> Result<(), String> {
         self.remote.socket_addr()?;
+        if self.hud.serial_port.as_deref().is_some_and(|port| {
+            port.is_empty() || port.len() > 256 || port.chars().any(char::is_control)
+        }) {
+            return Err("invalid configuration: hud.serial_port must be a device name such as COM5 or /dev/ttyACM0".into());
+        }
         for sink in &self.forward.sinks {
             sink.validate()?;
         }

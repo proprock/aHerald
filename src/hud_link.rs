@@ -15,13 +15,24 @@ pub enum Incoming {
 }
 
 /// IEEE 802.3 CRC-32, as `zlib.crc32`.
-pub fn crc32(_bytes: &[u8]) -> u32 {
-    0
+pub fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
 }
 
 /// One frame around a JSON text.
 pub fn frame(json: &str) -> String {
-    json.to_owned()
+    format!("{PREFIX}{:08x} {json}\n", crc32(json.as_bytes()))
 }
 
 /// The frame of a snapshot.
@@ -35,19 +46,55 @@ pub fn heartbeat_frame(now: i64) -> String {
 }
 
 /// The message a device line carries, or `None` for a log line, a torn frame or a wrong CRC.
-pub fn parse_line(_line: &[u8]) -> Option<Incoming> {
-    None
+pub fn parse_line(line: &[u8]) -> Option<Incoming> {
+    let rest = line.strip_prefix(PREFIX.as_bytes())?;
+    let (crc, json) = (rest.get(..8)?, rest.get(8..)?.strip_prefix(b" ")?);
+    let crc = u32::from_str_radix(std::str::from_utf8(crc).ok()?, 16).ok()?;
+    if crc != crc32(json) {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let object = value.as_object()?;
+    if object
+        .get("hello")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        return Some(Incoming::Hello);
+    }
+    let ok = object.get("provisioned")?.as_bool()?;
+    Some(Incoming::Provisioned { ok })
 }
 
 /// Collects bytes into lines, keeping at most [`MAX_LINE`] bytes of one.
 #[derive(Default)]
 pub struct Lines {
-    _buffer: Vec<u8>,
+    buffer: Vec<u8>,
+    /// The line being read grew past [`MAX_LINE`]: skip to its end.
+    overlong: bool,
 }
 
 impl Lines {
     /// Adds bytes and returns the complete lines they finished, without their line ends.
-    pub fn push(&mut self, _bytes: &[u8]) -> Vec<Vec<u8>> {
-        Vec::new()
+    pub fn push(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        let mut done = Vec::new();
+        for &byte in bytes {
+            if byte == b'\n' {
+                let mut line = std::mem::take(&mut self.buffer);
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                if !std::mem::take(&mut self.overlong) {
+                    done.push(line);
+                }
+            } else if !self.overlong {
+                if self.buffer.len() >= MAX_LINE {
+                    self.buffer.clear();
+                    self.overlong = true;
+                } else {
+                    self.buffer.push(byte);
+                }
+            }
+        }
+        done
     }
 }
