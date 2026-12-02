@@ -3,6 +3,14 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
+  Compared in `docs/notes/ah-337-serialport.md` against `serialport` 4.10.1. The crate would replace
+  only opening and setting up the port, about 60 lines per OS. The wait that the hub's waker can end
+  would stay per-OS code. It would also add MPL-2.0, which `deny.toml` does not allow, a second
+  `windows-sys`, `nix` 0.26 and 16 KB on Linux. Its own documentation says Linux raises DTR for a
+  moment on open. On 2026-12-02 the owner chose to keep aHerald's own port code. Nothing changed in
+  the code, so `tests/hud_serial.rs` needed no new run.
+
 - [x] **AH-336 — The tray's quota line in the HUD firmware (aHerald-hud).**
   aHerald-hud pull request #3 (merge `5be0b77`). Each agent's block on the quota page shows what the
   tray menu says: the windows as the part left or used, marked `% LEFT` or `% USED` in the header; the
