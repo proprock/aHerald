@@ -934,6 +934,20 @@ AH-327, AH-328 and AH-329 when convenient.
   Depends on AH-325, AH-326, AH-327 and AH-329.
   - Seen so far (2026-12-02, Ubuntu 22.04): the board enumerates as `1a86:55d3` (WCH CH343) on
     `/dev/ttyACM0` with the in-kernel `cdc_acm` driver, no vendor driver.
+  - Opening the port resets the board (`rst:0x1 (POWERON)`); frames sent during its ~1.4 s boot
+    are lost, and the device's hello after boot gets the snapshot again. Decide whether that is
+    acceptable or the host should avoid the reset.
+  - Firmware 0.1.0 could not receive with power management on; fixed in aHerald-hud by clocking
+    UART0 from the crystal (pull request #1).
+  - USB on Linux works end to end (2026-12-02, Ubuntu 22.04, aHerald 0.20.0, firmware with the
+    UART fix): the screen showed `USB` and the Claude session as `DONE now` after a real hook.
+    A real Claude Code permission prompt turned the screen into the black NEEDS YOU page with one
+    short beep until it was answered.
+  - Unplugged, firmware 0.1.0 greyed the panel about a minute later: automatic light sleep cut a
+    refresh short. With light sleep off (aHerald-hud pull request #1), unplugging shows `STALE` after
+    `stale_after` and the panel stays sharp.
+  - After the cable comes back, the resident reopens the port only at the next agent event; see the
+    reconnect decision. Still to check on Linux: latency.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain
