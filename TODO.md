@@ -999,20 +999,16 @@ AH-327, AH-328 and AH-329 when convenient.
   for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
   the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
 
-- [ ] **AH-340 — The serial port is an optional fallback when the HUD also polls over Wi-Fi.**
-  Found on 2026-12-02 (macOS 26.6, aHerald 0.20.0): with the Sticky provisioned and polling over Wi-Fi
-  and the cable unplugged, **Apply** (or a fresh start) shows the error card "HUD: cannot open the serial
-  port … (No such file or directory)". Today a port that cannot be opened is shown once as a card
-  (`docs/configuration.md`), and Apply forgets that the device was there before. The owner decided on
-  2026-12-02 that the serial port is a backup path and must not raise a card while it is missing.
-  - Decide what still deserves a card: for example a port that exists but cannot be opened
-    (permissions, held by another program) versus a port that is simply absent.
-  - Also check on hardware, firmware side (aHerald-hud), once Wi-Fi delivers `200`: whether a `204`
-    reply switches the status bar from `USB` to `WI-FI` (`model_confirm` does not change the source),
-    and whether `stale_after = 60` with the 60 s battery poll interval, plus the 60 s USB freshness
-    window after unplugging, shows `STALE` between polls. Open firmware tickets for what is confirmed.
+- [ ] **AH-342 — Wi-Fi takes over only a poll interval after USB went stale (aHerald-hud).**
+  Found during AH-341's hardware check on 2026-12-02 (reTerminal Sticky on battery, macOS 26.6).
+  After the cable is pulled, the status bar shows `STALE 1m` for up to a minute before the first
+  Wi-Fi poll turns it to `WI-FI`.
+  - The USB freshness window (`stale_after` of the last USB snapshot, 60 s) equals the time after
+    which the data counts as stale, so `STALE` shows at the moment Wi-Fi may start polling.
+  - The Wi-Fi task then sleeps its fixed interval (15 s on external power, 60 s on battery) before it
+    polls (`main/app/wifi_link.cpp`).
+  - For example, wake the Wi-Fi task when USB stops being fresh, or end the USB window before the
+    data goes stale.
 
-  Acceptance: with `serial_port` set and the device absent, start, Apply and the HUD tray switch show no
-  card and Wi-Fi keeps working; a port that exists but fails to open still reports once; the guide and
-  `CHANGELOG.md` `[Unreleased]` describe the behaviour; tests cover absent and failing ports on all
-  three platforms.
+  Acceptance: after unplugging with the device on Wi-Fi, the status bar goes from `USB` to `WI-FI`
+  without showing `STALE`, checked by hand on the Sticky; the timing logic has a host test.
