@@ -16,6 +16,9 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   to a display such as the reTerminal Sticky, as `AHUD1` frames when it changes, on the device's
   hello and as a heartbeat. Session ids are hashed; folder and session-name labels are opt-in
   (AH-324, AH-325).
+- With `[hud]` and `[remote]` on, a HUD device can poll `GET /v1/hud?rev=N` for the same snapshot
+  (`204` while unchanged). It uses its own read-only token (`hud-token`, printed by
+  `aherald --remote-info` as `AHERALD_HUD_TOKEN`), which opens nothing else (AH-326).
 - Messenger sinks can include the Codex or Claude session name with `include_session_name = true`.
   Named messages put the harness, optional location and session name above the event line.
   Templates can use `{session_name}` (AH-322).

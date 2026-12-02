@@ -3,6 +3,23 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
+  With `[hud]` and `[remote]` on, `GET /v1/hud?rev=N` returns the snapshot as `application/json`, or
+  `204` when `N` is its revision. A wrong or missing token gets `401`, checked in constant time; the
+  HUD being off gets `404`, a POST `405`, and a malformed query `400`.
+  - The HUD's token lives in its own owner-only file `hud-token` and opens only this route; the hook
+    token is refused there, and the HUD token is refused on `/v1/hook`. `aherald --remote-info`
+    prints it as `AHERALD_HUD_TOKEN`.
+  - Token files share one loader. The 1 s deadline and the connection cap are unchanged.
+  - A hub without a serial port still looks up session names, so labels work on this route.
+  - Docs: `docs/configuration.md`, `docs/privacy.md`, README and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - eight new listener and hub tests, red first and then green, including token separation;
+    - an isolated resident with `[remote]` and `[hud]` answered `curl` with `200` and JSON, then
+      `204` at the current `rev`, and `401` for the hook token on `/v1/hud` and for the HUD token on
+      `/v1/hook`.
+  - Windows and macOS **compiled/tested in CI only**.
+
 - [x] **AH-325 — USB serial transport on Windows, macOS and Linux.**
   `[hud]` (`enabled`, `serial_port`, `include_folder`, `include_session_name`; off by default) starts a
   `Hub` in the resident (`src/hud_service.rs`). Its worker opens the port when there is something to

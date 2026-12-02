@@ -364,6 +364,25 @@ include_session_name = false
   is taken as unplugged and tried again at the next change, without a card.
 - The device can only read: nothing it sends answers an agent or dismisses a card.
 
+### Desk HUD over the network (AH-326)
+
+With both `[hud] enabled = true` and `[remote] enabled = true`, a HUD device on your network can poll
+the snapshot instead of using a cable:
+
+```
+GET /v1/hud?rev=<last rev seen, 0 at first>      Authorization: Bearer <hud token>
+```
+
+- The answer is the snapshot as JSON, or `204 No Content` when `rev` is still current. `401` means
+  a wrong token; `404` means the HUD is off.
+- The HUD has its own token, kept in `hud-token` beside `config.toml` (readable by you only) and
+  printed by `aherald --remote-info` as `AHERALD_HUD_TOKEN`. It opens only `GET /v1/hud`, and the hook
+  token does not open it, so a token read from the device cannot post events.
+- To reach a device on your LAN, `[remote] bind` must be this computer's address on that network.
+  There is no TLS: anyone on the network can read the snapshot as it passes, which includes the
+  labels you opted into. Prefer a private network and a firewall rule that admits only the device.
+- `serial_port` is not needed for this; both can be used at once.
+
 ### Claude status line text
 
 `[claude.statusline] format` is the text `aherald --statusline` prints when you have no status

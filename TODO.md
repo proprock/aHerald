@@ -922,19 +922,6 @@ Everything below is opt-in under `[hud]` and off by default. The device is read-
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
 
-- [ ] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
-  Depends on AH-324.
-  - Replies `200` with the snapshot, `204` when nothing changed, `401` for a wrong or missing token
-    (compared in constant time), and `404` with `[hud]` off.
-  - `hud-token` lives in an owner-only file beside `remote-token`. Neither token is accepted on the
-    other's route.
-  - Keep the 1 s deadline and the connection cap.
-  - `docs/privacy.md`: what a LAN bind exposes (session labels, the read-only token, no TLS) and how to
-    turn it off.
-
-  Acceptance: listener tests for each reply, token separation, oversized and stalled requests, and that
-  the hook route is unchanged.
-
 - [ ] **AH-327 — `aherald --hud-provision` over the cable.**
   Depends on AH-325, and on AH-329 for the device side.
   - The user types the SSID and password at a prompt; aHerald never reads saved networks or credential
