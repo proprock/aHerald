@@ -899,3 +899,30 @@ fn an_unusable_hud_serial_port_is_refused(#[case] text: &str) {
         "{error}"
     );
 }
+
+#[test]
+fn a_relay_upstream_is_read_with_its_token_variable() {
+    let text = "[hud]\nenabled = true\nupstream = \"http://10.0.0.5:47821\"\nupstream_token = \"${AHERALD_HUD_UPSTREAM_TOKEN}\"\n";
+    let hud = Config::parse(text, &PathBuf::from(".")).unwrap().hud;
+    assert_eq!(hud.upstream.as_deref(), Some("http://10.0.0.5:47821"));
+    assert_eq!(
+        hud.upstream_token.as_deref(),
+        Some("${AHERALD_HUD_UPSTREAM_TOKEN}")
+    );
+}
+
+#[rstest]
+#[case::no_token("[hud]\nupstream = \"http://10.0.0.5:47821\"\n")]
+#[case::literal_token(
+    "[hud]\nupstream = \"http://10.0.0.5:47821\"\nupstream_token = \"fedcba9876543210\"\n"
+)]
+#[case::token_without_upstream("[hud]\nupstream_token = \"${AHERALD_X}\"\n")]
+#[case::bad_address("[hud]\nupstream = \"10.0.0.5\"\nupstream_token = \"${AHERALD_X}\"\n")]
+fn an_unusable_relay_setting_is_refused_without_echoing_the_token(#[case] text: &str) {
+    let error = Config::parse(text, &PathBuf::from(".")).unwrap_err();
+    assert!(
+        error.starts_with("invalid configuration: hud.upstream"),
+        "{error}"
+    );
+    assert!(!error.contains("fedcba9876543210"), "{error}");
+}

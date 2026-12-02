@@ -141,6 +141,7 @@ fn settings(port: Option<String>, heartbeat: Duration) -> (Settings, Arc<Mutex<V
             retry: Duration::from_millis(50),
             names: Box::new(|_, _| None),
             notice: Box::new(move |text| seen.lock().unwrap().push(text.to_owned())),
+            upstream: None,
         },
         notices,
     )
@@ -208,7 +209,7 @@ fn a_port_that_cannot_be_opened_is_reported_once_and_never_blocks() {
     let notices = notices.lock().unwrap().clone();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("HUD"), "{}", notices[0]);
-    assert_eq!(hub.snapshot().sessions.len(), 20);
+    assert_eq!(hub.snapshot().unwrap().sessions.len(), 20);
 }
 
 #[test]

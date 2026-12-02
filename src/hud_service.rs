@@ -37,6 +37,8 @@ pub struct Settings {
     pub names: Names,
     /// Shows a problem the user must fix (a port that cannot be opened).
     pub notice: Box<dyn Fn(&str) + Send>,
+    /// Relay mode: show this upstream's snapshot instead of local events.
+    pub upstream: Option<crate::hud_relay::Upstream>,
 }
 
 struct Shared {
@@ -98,9 +100,9 @@ impl Hub {
         self.shared.wake();
     }
 
-    /// The current snapshot.
-    pub fn snapshot(&self) -> Snapshot {
-        lock(&self.shared.model).snapshot(unix_now())
+    /// The current snapshot; `None` while a relay has none that is fresh.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        Some(lock(&self.shared.model).snapshot(unix_now()))
     }
 }
 
@@ -257,6 +259,7 @@ pub fn start(config: &crate::config::Config) {
         retry: Duration::from_secs(5),
         names,
         notice: Box::new(crate::notice::post),
+        upstream: None,
     });
     for (agent, bucket) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         hub.usage(*agent, bucket.as_ref());
@@ -291,5 +294,5 @@ pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
 
 /// The resident's current snapshot, if the HUD runs.
 pub fn snapshot() -> Option<Snapshot> {
-    running().as_ref().map(Hub::snapshot)
+    running().as_ref().and_then(Hub::snapshot)
 }

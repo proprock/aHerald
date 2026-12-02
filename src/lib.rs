@@ -30,6 +30,7 @@ mod http_common;
 pub mod hud;
 pub mod hud_link;
 pub mod hud_provision;
+pub mod hud_relay;
 pub mod hud_service;
 pub mod ipc;
 pub mod notice;

@@ -39,6 +39,10 @@ pub struct Hud {
     pub include_folder: bool,
     /// Whether a session may be labelled with its known session name.
     pub include_session_name: bool,
+    /// Relay mode: another aHerald's `[remote]` address, `http://HOST:PORT`.
+    pub upstream: Option<String>,
+    /// That host's HUD token, as `${NAME}` of an environment variable; never the token itself.
+    pub upstream_token: Option<String>,
 }
 
 /// `[remote]`: the listener that takes hook events from agents in containers and virtual

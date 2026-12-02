@@ -341,15 +341,64 @@ fn a_hub_without_a_serial_port_still_looks_up_session_names() {
         retry: std::time::Duration::from_secs(5),
         names: Box::new(|harness, id| (harness == "claude" && id == "s1").then(|| "Named".into())),
         notice: Box::new(|_| {}),
+        upstream: None,
     });
     hub.observe(&activity("s1"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let label = loop {
-        let label = hub.snapshot().sessions[0].label.clone();
+        let label = hub.snapshot().unwrap().sessions[0].label.clone();
         if label.is_some() || std::time::Instant::now() > deadline {
             break label;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
     assert_eq!(label.as_deref(), Some("Named"));
+}
+
+#[test]
+fn a_relaying_hub_shows_the_upstream_snapshot_and_not_local_events() {
+    use aherald::hud_service::{HEARTBEAT, Hub, Settings};
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let body = r#"{"v":1,"rev":9,"now":1000,"stale_after":60,"sessions":[{"id":"0000abcd","harness":"codex","state":"needs_you","since":1000}],"usage":{}}"#;
+    std::thread::spawn(move || {
+        // Answers every poll with the same snapshot.
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut chunk = [0u8; 2048];
+            let _ = stream.read(&mut chunk);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let upstream = aherald::hud_relay::Upstream::new(
+        &url,
+        "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".into(),
+    )
+    .unwrap();
+    let hub = Hub::start(Settings {
+        serial_port: None,
+        labels: Labels::default(),
+        heartbeat: HEARTBEAT,
+        retry: std::time::Duration::from_secs(5),
+        names: Box::new(|_, _| None),
+        notice: Box::new(|_| {}),
+        upstream: Some(upstream),
+    });
+    hub.observe(&activity("local"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let snapshot = loop {
+        if let Some(snapshot) = hub.snapshot() {
+            break snapshot;
+        }
+        assert!(std::time::Instant::now() < deadline, "no upstream snapshot");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert_eq!(snapshot.rev, 1);
+    assert_eq!(snapshot.sessions.len(), 1);
+    assert_eq!(snapshot.sessions[0].harness, "codex");
 }
