@@ -3,6 +3,64 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-336 — The tray's quota line in the HUD firmware (aHerald-hud).**
+  aHerald-hud pull request #3 (merge `5be0b77`). Each agent's block on the quota page shows what the
+  tray menu says: the windows as the part left or used, marked `% LEFT` or `% USED` in the header; the
+  fetch status (`LOADING`, `UNAVAILABLE`) instead of bars; and for an account billed without windows,
+  its spend line and percentage. A malformed optional field is left out, not the snapshot; without
+  `usage_display` quota reads as used, as firmware 0.1.0 showed it.
+  - 2026-12-02 **ran locally**: `make -C test/host test` passed 34 tests (the AH-334 fixture
+    `spend-and-status.json` parsed and rendered in both orientations); `idf.py build` with ESP-IDF
+    v5.4.2 had no warnings. The pull request's CI passed (1 job).
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky, aHerald from pull request #203 on
+    Ubuntu 22.04): the quota page shows `% LEFT` with the tray's figures and fits in portrait. The
+    spend line was not shown on the device (the accounts have windows); the host tests cover it.
+
+- [x] **AH-335 — Auto-rotate in the HUD firmware (aHerald-hud).**
+  aHerald-hud pull request #2 (merge `e2946ec`). The screen turns with the device in all four
+  orientations: landscape 800×480 and portrait 480×800, either way up. Seeed's `sticky_imu` driver is
+  vendored unchanged (`53b67d8`); the side that points down comes from its raw reading with Seeed's
+  0.7 g thresholds, and a new orientation shows once the device stood still in it for 0.3 s (a change
+  over 0.2 g is movement). Lying flat keeps the last one. `render()` now draws blocks into a given area
+  and lays them out for its size, for a later dashboard page.
+  - 2026-12-02 **ran locally**: `make -C test/host test` passed 29 tests; `idf.py build` had no
+    warnings. The pull request's CI passed (1 job).
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky): the first build read both
+    portraits upside down and stopped at the sideways layout when turned over; both were fixed with
+    red/green pairs and then all four orientations read upright, with no sideways stop. Measured over
+    10 turns: waiting for stillness about 0.5 s, drawing and turning the page 12–80 ms (was about
+    360 ms before byte-wise fills and 4×4 turning), the full refresh 1.96 s (AH-338).
+
+- [x] **AH-334 — The tray's quota line on the HUD.**
+  Pull request #203 (merge `b775fd4`). The snapshot carries what the tray menu's usage line shows,
+  within protocol v1 and its 2048-byte cap: `usage.<agent>.status` while the quota is not current (the
+  agent stays listed), `usage.<agent>.spend` for an account billed without windows, and a top-level
+  `usage_display`. The hub takes the usage service's `View`; the spend line is shared with the tray
+  (`usage_service::spend_only`). Docs: `docs/hud-protocol.md`, `docs/privacy.md`, CHANGELOG.
+  - TDD: `3870ed3` red, `93fce53` green.
+  - 2026-12-02 Linux **ran locally**: fmt, clippy, every workspace test and the doc tests; clippy for
+    `x86_64-pc-windows-msvc` from Linux.
+  - 2026-12-02 CI on the pull request: 8 jobs passed and 4 were skipped (Build and test and MSRV on
+    Windows, macOS and Ubuntu, Format, the gate). The macOS build needed a third attempt: GitHub
+    cancelled the first two after 15 minutes without a runner. Windows and macOS **compiled/tested in
+    CI only**.
+  - 2026-12-02 **checked by hand on hardware**: firmware 0.1.0 on the Sticky accepted the new snapshots
+    unchanged.
+
+- [x] **AH-333 — A HUD switch in the tray menu.**
+  Pull request #202 (merge `8c6ceeb`). With `[hud]` on, the tray lists **HUD** right after Messenger on
+  Windows, macOS and Linux. Off lets go of the serial port, sends nothing and makes `GET /v1/hud`
+  answer `404`; sessions and quota are still followed, so on again sends the current view at once. Not
+  saved, like Messenger. Releasing a serial port now clears its exclusive mode (`TIOCNXCL`).
+  - TDD: `7241ace` red, `8a5cb07` green.
+  - 2026-12-02 Linux **ran locally**: fmt, clippy, every workspace test and the doc tests; clippy for
+    `x86_64-pc-windows-msvc` from Linux.
+  - 2026-12-02 CI on the pull request: 9 jobs passed and 3 were skipped (Build and test and MSRV on
+    Windows, macOS and Ubuntu, Format, the Linux package, the gate). Windows and macOS
+    **compiled/tested in CI only**.
+  - 2026-12-02 **checked by hand on hardware** (Ubuntu 22.04, reTerminal Sticky over USB): the item is
+    listed, off makes the device show `STALE`, and on brings it current almost at once.
+
 - [x] **AH-329 — Sticky firmware in its own repository (external).**
   [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud), pull request #1 (branch
   `feature/AH-329-firmware`). It is C++ on ESP-IDF v5.4 for `esp32s3` and copies Seeed's MIT components

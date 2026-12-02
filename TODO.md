@@ -965,49 +965,6 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
-- [ ] **AH-333 — A HUD switch in the tray menu.**
-  Depends on AH-325. Owner's decisions (2026-12-02): the item `HUD` sits right after `Messenger` and
-  only with `[hud]` on; switching it off is not saved to `config.toml` and a restart turns it back on.
-  - Off lets go of the serial port and sends nothing; `GET /v1/hud` answers `404`. Events and quota are
-    still taken, so switching it on sends the current snapshot at once.
-  - Windows, macOS and Linux in the same pull request.
-
-  Acceptance: shared menu, effect, hub and route tests pass; the item works on Linux by hand; Windows
-  and macOS are compiled and tested in CI.
-
-- [ ] **AH-334 — The tray's quota line on the HUD.**
-  Depends on AH-324. Owner's decisions (2026-12-02): the HUD carries what the tray menu's usage line
-  shows (`View::compact`), not the details window; protocol v1 grows optional fields and keeps its
-  2048-byte cap, so firmware 0.1.0 keeps working and ignores them.
-  - `usage.<agent>.status` (`loading`, `unavailable`, `disabled`) when the quota is not current; the
-    agent stays listed without windows.
-  - `usage.<agent>.spend` for an account billed without windows: kind (`spend` or `extra`), plan, used,
-    limit, currency, percent; texts cut to 40 characters.
-  - Top-level `usage_display` (`remain` or `used`), from `[codex.usage] display`. It cannot go inside
-    `usage`: firmware 0.1.0 drops a snapshot whose `usage` holds anything but agent objects.
-  - `docs/hud-protocol.md`, fixtures and `docs/privacy.md`.
-
-  Acceptance: model tests for each field and the cap; the fixtures parse; the docs list each field.
-
-- [ ] **AH-335 — Auto-rotate in the HUD firmware (aHerald-hud).**
-  Depends on AH-329. Owner's decision (2026-12-02): all four orientations, landscape 800×480 and
-  portrait 480×800, each also upside down.
-  - The Sticky's LSM6DS3TR-C accelerometer from Seeed's dashboard example; rotate on a stable new
-    orientation; flat on the desk keeps the last one.
-  - A portrait layout for every page.
-
-  Acceptance: host tests for the orientation choice and both layouts; checked by hand on the Sticky.
-  - Progress (2026-12-02, aHerald-hud branch `feature/AH-335-auto-rotate`): all four orientations
-    checked by hand on the Sticky. On the device a turn shows once the device stands still for 0.3 s
-    (no sideways stop when turned over); drawing and turning a page takes 12-80 ms; the full refresh
-    of the new layout takes about 2 s (see AH-338).
-
-- [ ] **AH-336 — The tray's quota line in the HUD firmware (aHerald-hud).**
-  Depends on AH-334 and AH-335. Show what AH-334 sends (status, spend line, remain or used), in both
-  orientations, and keep showing the two windows when only they come.
-
-  Acceptance: host tests render the AH-334 fixtures; checked by hand on the Sticky.
-
 - [ ] **AH-338 — Decide how the HUD refreshes the panel after a turn (aHerald-hud).**
   Depends on AH-335. Measured on the device: after a turn the full monochrome refresh takes about
   1.96 s, most of the delay. A partial refresh would be faster but may leave a faint ghost of the old
