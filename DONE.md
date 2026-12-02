@@ -3,6 +3,25 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-338 — How the HUD refreshes the panel after a turn (aHerald-hud).**
+  The owner chose a partial refresh, provided its stalls were explained. aHerald-hud branch
+  `fix/AH-338-standby-stall`.
+  - Measured on the Sticky: a partial refresh after a turn took about 0.95 s, against 1.96 s for a
+    full one. Two turns in six took 9 s.
+  - Cause: after a standby, the SSD1677 driver ends partial refreshes with 0xFF, which already turns
+    off the analog supply and clock. The idle standby then sent 0x03 to the powered-down
+    controller, BUSY stayed high until the 8 s timeout, and the next refresh fell back to full. Every
+    second partial refresh after a full one hit this, turns or not, about every 20 s under steady
+    updates.
+  - Fix: `driver/ssd1677.c` skips that standby. Seeed's app already skips it after Gray4 for the same
+    reason. The change is recorded in the firmware's `NOTICE.md`. A turn now redraws with a partial
+    refresh. Every 20th refresh is still full, and OK forces one.
+  - 2026-12-02 **ran locally**: `make -C test/host test` passed 34 tests and `idf.py build` had no
+    warnings.
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky over USB, Ubuntu 22.04):
+    - 5 minutes of updates every 4 s: 14 waits of 8 s before the fix, none after.
+    - Turns in every direction were fast and left no trace of the old layout.
+
 - [x] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
   Compared in `docs/notes/ah-337-serialport.md` against `serialport` 4.10.1. The crate would replace
   only opening and setting up the port, about 60 lines per OS. The wait that the hub's waker can end

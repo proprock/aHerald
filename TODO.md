@@ -964,11 +964,3 @@ AH-327, AH-328 and AH-329 when convenient.
   - This is an outward submission to Seeed: ask the owner before opening the pull request.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
-
-- [ ] **AH-338 — Decide how the HUD refreshes the panel after a turn (aHerald-hud).**
-  Depends on AH-335. Measured on the device: after a turn the full monochrome refresh takes about
-  1.96 s, most of the delay. A partial refresh would be faster but may leave a faint ghost of the old
-  layout until the next full refresh (every 20 partial ones, or the OK button). The owner decides
-  later; measure the partial refresh after a turn first.
-
-  Acceptance: the owner's choice is recorded and, if it changes the refresh, checked by hand.
