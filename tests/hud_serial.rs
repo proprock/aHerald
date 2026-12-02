@@ -1,0 +1,223 @@
+//! The desk HUD over a serial port (AH-325), with a pseudo-terminal standing in for the device.
+#![cfg(unix)]
+use aherald::{
+    events::{Event, Kind, Source},
+    hud::{Labels, Snapshot, State},
+    hud_link::{Lines, crc32, frame},
+    hud_service::{Hub, Settings},
+};
+use std::{
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const WAIT: Duration = Duration::from_secs(5);
+
+/// The device's end of a pseudo-terminal and the path of the host's end.
+struct Device {
+    master: OwnedFd,
+    _slave: OwnedFd,
+    path: String,
+    lines: Lines,
+    pending: std::collections::VecDeque<Vec<u8>>,
+}
+
+impl Device {
+    fn new() -> Self {
+        let (mut master, mut slave) = (0, 0);
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: the out-pointers are live locals; `name` has room for the slave's path.
+        let ok = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                name.as_mut_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(ok, 0, "openpty failed");
+        // SAFETY: openpty returned two new descriptors and a NUL-terminated path.
+        let (master, slave, path) = unsafe {
+            (
+                OwnedFd::from_raw_fd(master),
+                OwnedFd::from_raw_fd(slave),
+                std::ffi::CStr::from_ptr(name.as_ptr())
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        };
+        // SAFETY: plain termios calls on the live slave descriptor, to take echo off before the
+        // host opens it.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            libc::tcgetattr(slave.as_raw_fd(), &mut t);
+            libc::cfmakeraw(&mut t);
+            libc::tcsetattr(slave.as_raw_fd(), libc::TCSANOW, &t);
+        }
+        Self {
+            master,
+            _slave: slave,
+            path,
+            lines: Lines::default(),
+            pending: Default::default(),
+        }
+    }
+
+    /// The next host frame within `limit`, as its JSON value, or `None`.
+    fn next(&mut self, limit: Duration) -> Option<serde_json::Value> {
+        let deadline = Instant::now() + limit;
+        loop {
+            if let Some(line) = self.pending.pop_front() {
+                let text = String::from_utf8(line).unwrap();
+                let rest = text.strip_prefix("AHUD1 ").expect("a frame");
+                let (crc, json) = rest.split_at(8);
+                let json = &json[1..];
+                assert_eq!(
+                    u32::from_str_radix(crc, 16).unwrap(),
+                    crc32(json.as_bytes())
+                );
+                return Some(serde_json::from_str(json).unwrap());
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            let mut fds = [libc::pollfd {
+                fd: self.master.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            }];
+            // SAFETY: one live pollfd.
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), 1, left.as_millis() as i32) };
+            if n <= 0 {
+                continue;
+            }
+            let mut buffer = [0u8; 4096];
+            // SAFETY: reads into a live buffer from the owned master.
+            let n = unsafe {
+                libc::read(
+                    self.master.as_raw_fd(),
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len(),
+                )
+            };
+            if n <= 0 {
+                continue;
+            }
+            let lines = self.lines.push(&buffer[..n as usize]);
+            self.pending.extend(lines);
+        }
+    }
+
+    /// The next snapshot frame, skipping heartbeats.
+    fn snapshot(&mut self, limit: Duration) -> Option<Snapshot> {
+        let deadline = Instant::now() + limit;
+        while let Some(value) = self.next(deadline.saturating_duration_since(Instant::now())) {
+            if value.get("v").is_some() {
+                return Some(serde_json::from_value(value).unwrap());
+            }
+        }
+        None
+    }
+
+    fn send(&self, json: &str) {
+        let bytes = frame(json);
+        // SAFETY: writes the live frame to the owned master.
+        let n = unsafe { libc::write(self.master.as_raw_fd(), bytes.as_ptr().cast(), bytes.len()) };
+        assert_eq!(n as usize, bytes.len());
+    }
+}
+
+fn settings(port: Option<String>, heartbeat: Duration) -> (Settings, Arc<Mutex<Vec<String>>>) {
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let seen = notices.clone();
+    (
+        Settings {
+            serial_port: port,
+            labels: Labels::default(),
+            heartbeat,
+            retry: Duration::from_millis(50),
+            names: Box::new(|_, _| None),
+            notice: Box::new(move |text| seen.lock().unwrap().push(text.to_owned())),
+        },
+        notices,
+    )
+}
+
+fn activity(session: &str) -> Event {
+    let mut e = Event::demo(Kind::TurnComplete.name()).unwrap();
+    e.source = Source::ClaudeHook;
+    e.session_id = Some(session.into());
+    e.activity = true;
+    e
+}
+
+#[test]
+fn a_change_reaches_the_device_as_a_snapshot_frame() {
+    let mut device = Device::new();
+    let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    let snapshot = device.snapshot(WAIT).expect("a snapshot");
+    assert_eq!(snapshot.sessions.len(), 1);
+    assert_eq!(snapshot.sessions[0].state, State::Working);
+}
+
+#[test]
+fn a_hello_gets_the_current_snapshot_again() {
+    let mut device = Device::new();
+    let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    let first = device.snapshot(WAIT).expect("a snapshot");
+    device.send(r#"{"hello":{"fw":"0.1.0","proto":[1],"w":480,"h":800}}"#);
+    let again = device.snapshot(WAIT).expect("a snapshot after hello");
+    assert_eq!(again.rev, first.rev);
+}
+
+#[test]
+fn an_unchanged_snapshot_is_confirmed_by_a_heartbeat() {
+    let mut device = Device::new();
+    let (settings, _) = settings(Some(device.path.clone()), Duration::from_millis(200));
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    device.snapshot(WAIT).expect("a snapshot");
+    let beat = device.next(WAIT).expect("a heartbeat");
+    assert!(beat.get("hb").and_then(|v| v.as_i64()).is_some(), "{beat}");
+}
+
+#[test]
+fn a_port_that_cannot_be_opened_is_reported_once_and_never_blocks() {
+    let (settings, notices) = settings(
+        Some("/nonexistent/aherald-hud-test".into()),
+        Duration::from_secs(60),
+    );
+    let hub = Hub::start(settings);
+    let started = Instant::now();
+    for i in 0..20 {
+        hub.observe(&activity(&format!("s{i}")));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(started.elapsed() < Duration::from_secs(2));
+    let deadline = Instant::now() + WAIT;
+    while notices.lock().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let notices = notices.lock().unwrap().clone();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("HUD"), "{}", notices[0]);
+    assert_eq!(hub.snapshot().sessions.len(), 20);
+}
+
+#[test]
+fn stopping_the_hub_ends_its_worker_promptly() {
+    let device = Device::new();
+    let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    let started = Instant::now();
+    drop(hub);
+    assert!(started.elapsed() < Duration::from_secs(1));
+}

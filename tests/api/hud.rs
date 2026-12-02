@@ -305,3 +305,25 @@ fn every_protocol_fixture_round_trips() {
     }
     assert!(seen >= 3, "fixtures missing in {}", dir.display());
 }
+
+#[test]
+fn each_new_session_is_offered_once_for_a_name_lookup() {
+    let mut model = Model::new(Labels {
+        folder: false,
+        session_name: true,
+    });
+    model.observe(&activity("s1"), T0);
+    assert_eq!(model.pending_names(), [("claude", "s1".to_owned())]);
+    model.observe(&claude(Kind::TurnComplete, "s1"), T0 + 1);
+    assert!(model.pending_names().is_empty());
+}
+
+#[test]
+fn no_name_is_looked_up_without_the_session_name_opt_in() {
+    let mut model = Model::new(Labels {
+        folder: true,
+        session_name: false,
+    });
+    model.observe(&activity("s1"), T0);
+    assert!(model.pending_names().is_empty());
+}

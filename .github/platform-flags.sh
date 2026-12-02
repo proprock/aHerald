@@ -22,7 +22,7 @@ platforms_for() {
     scripts/version.sh)
       echo 'linux macos' ;;
     # Compiled under cfg(unix): Linux and macOS.
-    src/unix/* | tests/forward_command.rs | tests/remote_listener.rs | tests/https_off.rs | tests/log_local_offset.rs | tests/perf_statusline.rs | tests/plugin_hook_script.rs | tests/sandbox_sender.rs | tests/statusline.rs | tests/unix_audio.rs | tests/unix_hook.rs | tests/unix_ipc.rs | tests/unsupported_platform.rs | tests/usage_local_reset.rs)
+    src/unix/* | tests/forward_command.rs | tests/hud_serial.rs | tests/remote_listener.rs | tests/https_off.rs | tests/log_local_offset.rs | tests/perf_statusline.rs | tests/plugin_hook_script.rs | tests/sandbox_sender.rs | tests/statusline.rs | tests/unix_audio.rs | tests/unix_hook.rs | tests/unix_ipc.rs | tests/unsupported_platform.rs | tests/usage_local_reset.rs)
       echo 'linux macos' ;;
     tests/audio_log.rs)
       echo 'windows macos' ;;

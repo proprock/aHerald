@@ -194,6 +194,12 @@ impl Model {
         }
     }
 
+    /// The sessions whose name was not looked up yet, as `(harness, session id)`, each once;
+    /// nothing without the `session_name` label.
+    pub fn pending_names(&mut self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+
     /// Sets an agent's quota from its usage bucket: the primary window as the five-hour one and
     /// the secondary as the seven-day one. `None` removes it.
     pub fn set_quota(&mut self, agent: Agent, bucket: Option<&Bucket>) {
