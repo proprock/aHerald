@@ -3,11 +3,25 @@
 use aherald::{
     agent::Agent,
     events::{Event, Kind, Source},
-    hud::{Labels, MAX_BYTES, MAX_SESSIONS, Model, Quota, Snapshot, State, Window},
-    usage::{Bucket, Window as UsageWindow},
+    config::UsageDisplay,
+    hud::{Labels, MAX_BYTES, MAX_SESSIONS, Model, Quota, Snapshot, Spend, State, Window},
+    usage::{Allowance, Bucket, Snapshot as UsageSnapshot, Window as UsageWindow},
+    usage_service::View,
 };
+use std::time::Duration;
 
 const T0: i64 = 1_764_672_000;
+
+/// What an agent's usage service says: its bucket once fetched, or the error of a failed fetch.
+fn view(agent: Agent, bucket: Option<Bucket>, error: Option<&str>) -> View {
+    let mut view = View::for_agent(agent, true, Duration::from_secs(60));
+    view.snapshot = bucket.map(|bucket| UsageSnapshot {
+        buckets: [(agent.key().to_owned(), bucket)].into(),
+        ..UsageSnapshot::default()
+    });
+    view.error = error.map(str::to_owned);
+    view
+}
 
 fn event(kind: Kind, source: Source, session: &str) -> Event {
     let mut e = Event::demo(kind.name()).unwrap();
@@ -215,7 +229,7 @@ fn quota_comes_from_the_usage_bucket_and_unknown_windows_are_absent() {
         }),
         ..Bucket::default()
     };
-    model.set_quota(Agent::Claude, Some(&bucket));
+    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
     let snap = model.snapshot(T0);
     assert_eq!(
         snap.usage.get("claude"),
@@ -225,6 +239,7 @@ fn quota_comes_from_the_usage_bucket_and_unknown_windows_are_absent() {
                 resets: Some(T0 + 3600)
             }),
             seven_day: None,
+            ..Quota::default()
         })
     );
     assert!(!snap.usage.contains_key("codex"));
@@ -241,9 +256,129 @@ fn clearing_an_agents_quota_removes_it() {
         }),
         ..Bucket::default()
     };
-    model.set_quota(Agent::Codex, Some(&bucket));
-    model.set_quota(Agent::Codex, None);
+    model.set_usage(Agent::Codex, Some(&view(Agent::Codex, Some(bucket), None)));
+    model.set_usage(Agent::Codex, None);
     assert!(model.snapshot(T0).usage.is_empty());
+}
+
+/// Like the tray's `Claude remain: loading`, an agent without quota yet is listed with its status.
+#[test]
+fn an_agent_still_loading_is_listed_with_its_status() {
+    let mut model = Model::new(Labels::default());
+    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, None, None)));
+    let quota = model.snapshot(T0).usage.remove("claude");
+    assert_eq!(
+        quota,
+        Some(Quota {
+            status: Some("loading".into()),
+            ..Quota::default()
+        })
+    );
+}
+
+#[test]
+fn an_agent_whose_fetch_failed_reads_unavailable() {
+    let mut model = Model::new(Labels::default());
+    model.set_usage(
+        Agent::Codex,
+        Some(&view(Agent::Codex, None, Some("HTTP 500"))),
+    );
+    let quota = model.snapshot(T0).usage.remove("codex").expect("codex listed");
+    assert_eq!(quota.status.as_deref(), Some("unavailable"));
+    assert_eq!((quota.five_hour, quota.seven_day), (None, None));
+}
+
+fn allowance(used: &str, limit: &str) -> Allowance {
+    Allowance {
+        used: Some(used.into()),
+        limit: Some(limit.into()),
+        currency: Some("USD".into()),
+        percent: Some(0.74),
+        ..Allowance::default()
+    }
+}
+
+/// Like the tray's `Claude enterprise: spend 0.74 / 100.00 USD (0.74%)`.
+#[test]
+fn an_account_billed_without_windows_sends_its_spend_line() {
+    let mut model = Model::new(Labels::default());
+    let bucket = Bucket {
+        spend: Some(allowance("0.74", "100.00")),
+        extra_usage: Some(allowance("9", "9")),
+        ..Bucket::default()
+    };
+    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
+    let quota = model.snapshot(T0).usage.remove("claude").expect("claude listed");
+    assert_eq!(
+        quota.spend,
+        Some(Spend {
+            kind: "spend".into(),
+            plan: "enterprise".into(),
+            used: "0.74".into(),
+            limit: "100.00".into(),
+            currency: Some("USD".into()),
+            percent: Some(0.74),
+        })
+    );
+    assert_eq!(quota.status, None);
+}
+
+#[test]
+fn extra_usage_stands_in_when_there_is_no_spend() {
+    let mut model = Model::new(Labels::default());
+    let bucket = Bucket {
+        extra_usage: Some(allowance("3", "50")),
+        plan_type: Some("team".into()),
+        ..Bucket::default()
+    };
+    model.set_usage(Agent::Claude, Some(&view(Agent::Claude, Some(bucket), None)));
+    let spend = model.snapshot(T0).usage.remove("claude").and_then(|q| q.spend);
+    let spend = spend.expect("a spend line");
+    assert_eq!((spend.kind.as_str(), spend.plan.as_str()), ("extra", "team"));
+}
+
+#[test]
+fn the_snapshot_says_whether_the_tray_shows_quota_remaining_or_used() {
+    let mut model = Model::new(Labels::default());
+    assert_eq!(model.snapshot(T0).usage_display.as_deref(), Some("remain"));
+    let rev = model.snapshot(T0).rev;
+    model.set_usage_display(UsageDisplay::Used);
+    let snap = model.snapshot(T0);
+    assert_eq!(snap.usage_display.as_deref(), Some("used"));
+    assert_ne!(snap.rev, rev);
+}
+
+/// Spend text from the service is cut like labels, so both agents' quota always fits beside
+/// sessions: sessions are what gets dropped.
+#[test]
+fn the_longest_quota_fits_within_the_cap_beside_sessions() {
+    let mut model = Model::new(Labels {
+        folder: true,
+        session_name: false,
+    });
+    let long = "9".repeat(500);
+    for agent in [Agent::Claude, Agent::Codex] {
+        let bucket = Bucket {
+            spend: Some(Allowance {
+                currency: Some(long.clone()),
+                ..allowance(&long, &long)
+            }),
+            plan_type: Some(long.clone()),
+            ..Bucket::default()
+        };
+        model.set_usage(agent, Some(&view(agent, Some(bucket), None)));
+    }
+    for i in 0..MAX_SESSIONS {
+        let mut e = activity(&format!("s{i}"));
+        e.folder = Some("f".repeat(40));
+        model.observe(&e, T0 + i as i64);
+    }
+    let snap = model.snapshot(T0 + 100);
+    assert!(snap.encode().len() <= MAX_BYTES, "{}", snap.encode().len());
+    assert_eq!(snap.usage.len(), 2);
+    let spend = snap.usage["codex"].spend.clone().expect("spend kept");
+    assert!(spend.used.chars().count() <= 40 && spend.plan.chars().count() <= 40);
+    assert!(!snap.sessions.is_empty());
 }
 
 #[test]
@@ -303,7 +438,7 @@ fn every_protocol_fixture_round_trips() {
         assert_eq!(snapshot, again, "{}", path.display());
         seen += 1;
     }
-    assert!(seen >= 3, "fixtures missing in {}", dir.display());
+    assert!(seen >= 4, "fixtures missing in {}", dir.display());
 }
 
 #[test]
