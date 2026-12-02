@@ -327,3 +327,29 @@ fn no_name_is_looked_up_without_the_session_name_opt_in() {
     model.observe(&activity("s1"), T0);
     assert!(model.pending_names().is_empty());
 }
+
+#[test]
+fn a_hub_without_a_serial_port_still_looks_up_session_names() {
+    use aherald::hud_service::{HEARTBEAT, Hub, Settings};
+    let hub = Hub::start(Settings {
+        serial_port: None,
+        labels: Labels {
+            folder: false,
+            session_name: true,
+        },
+        heartbeat: HEARTBEAT,
+        retry: std::time::Duration::from_secs(5),
+        names: Box::new(|harness, id| (harness == "claude" && id == "s1").then(|| "Named".into())),
+        notice: Box::new(|_| {}),
+    });
+    hub.observe(&activity("s1"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let label = loop {
+        let label = hub.snapshot().sessions[0].label.clone();
+        if label.is_some() || std::time::Instant::now() > deadline {
+            break label;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert_eq!(label.as_deref(), Some("Named"));
+}
