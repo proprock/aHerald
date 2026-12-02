@@ -3,6 +3,27 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-343 — Status bar icons like the stock Seeed firmware (aHerald-hud).**
+  The owner asked for the stock layout: the link icon in the left corner of the title bar, the battery
+  icon and charge percent in the right. Owner's choices: a white bar without the "aHerald" title, and
+  a bolt while external power is in. aHerald-hud pull request #7 (`feature/AH-343-status-bar-icons`).
+  - Left: a Wi-Fi icon (three arcs and a dot) or a USB trident, `NO LINK` before any data, then
+    `STALE <age>` when the data is stale. Right: the percent (`--%` when unknown), a battery outline
+    filled to the charge, and a bolt on external power. The bar redraws at once when the cable goes
+    in or out; the charge itself waits for the 30 s redraw.
+  - The charge comes from the BQ27220 fuel gauge (0x55 on the sensor I2C bus, `StateOfCharge` 0x2C),
+    read by the new `app/battery.*`. Seeed's `components/bq27220` was not used: its origin is unstated
+    and it looks GPL-derived.
+  - 2026-12-02 **ran locally** (macOS 26.6): `make -C test/host test` passed 41 tests and 270 checks.
+    The new status bar tests failed on red (`89e4048`) and pass on green (`a0963a3`). `idf.py build`
+    (ESP-IDF v5.4.2) had no warnings. Firmware CI passed.
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky, macOS 26.6 host): before any data
+    the bar showed `NO LINK`, a bolt, the battery and the percent; the bolt went away when the cable
+    was pulled; Wi-Fi then showed its icon and the last status message.
+  - Charge compared with the stock firmware: ours showed 97%, the stock firmware 100% right after.
+    Close, but not an exact comparison: the stock flash took long, and the Sticky was charging on the
+    cable meanwhile. After restoring our firmware and settings, the Wi-Fi icon came back on screen.
+
 - [x] **AH-342 — Wi-Fi takes over only a poll interval after USB went stale (aHerald-hud).**
   After the cable was pulled, `STALE 1m` showed for up to a minute before the first Wi-Fi poll.
   aHerald-hud pull request #6 (`fix/AH-342-wifi-takeover`).
