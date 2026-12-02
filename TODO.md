@@ -922,25 +922,6 @@ Everything below is opt-in under `[hud]` and off by default. The device is read-
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
 
-- [ ] **AH-329 — Sticky firmware in its own repository (external).**
-  Depends on AH-324.
-  - A new C++ ESP-IDF v5.4 repository on Seeed's MIT components and the `dashboard` layering.
-  - Pages: sessions, Claude and Codex quota with a local countdown, needs-you, and stale or no-link
-    states.
-  - USB first; Wi-Fi polling with light sleep; settings in NVS; a buzzer cue on `needs_you`.
-  - The repository's CI parses AH-324's fixtures. Record its URL and first release here.
-
-  Acceptance: the repository exists and builds in CI, and a fixture-driven host test renders each page.
-  - Progress 2026-12-02: [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud), branch
-    `feature/AH-329-firmware`, committed locally and not pushed.
-    - ESP-IDF v5.4.2 `idf.py build` for `esp32s3` succeeds locally with no warnings (app 0xff270 bytes,
-      32% of the partition free).
-    - `make -C test/host test`: 19 host tests passed. They parse the three fixtures and render each
-      page (waiting, needs you, sessions, sessions truncated, quota, stale, token refused, update
-      firmware) to PGM.
-    - The CI workflow (`espressif/idf:v5.4.2`) is written but has not run.
-  - Remaining: push the branch, see CI pass, and record the first release here.
-
 - [ ] **AH-330 — Hand check: USB HUD through RDP COM-port redirection.**
   Depends on AH-325 and AH-329.
   - The Sticky is on the local computer's USB; mstsc runs with `redirectcomports:i:1` (and FreeRDP
@@ -951,6 +932,8 @@ AH-327, AH-328 and AH-329 when convenient.
 
 - [ ] **AH-331 — Hand check: the Sticky over USB and Wi-Fi on each platform.**
   Depends on AH-325, AH-326, AH-327 and AH-329.
+  - Seen so far (2026-12-02, Ubuntu 22.04): the board enumerates as `1a86:55d3` (WCH CH343) on
+    `/dev/ttyACM0` with the in-kernel `cdc_acm` driver, no vendor driver.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain

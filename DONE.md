@@ -3,6 +3,22 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-329 — Sticky firmware in its own repository (external).**
+  [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud), pull request #1 (branch
+  `feature/AH-329-firmware`). It is C++ on ESP-IDF v5.4 for `esp32s3` and copies Seeed's MIT components
+  and board code from OSHW-reTerminal-Sticky at `53b67d8` (see its `NOTICE.md`), because the Playground
+  registry builds from self-contained source.
+  - Pages: needs-you with a beep on a new wait, sessions, and quota with a reset countdown. Further
+    screens: stale, waiting, token refused and update firmware.
+  - Links: USB on the CH343P bridge on UART0, and Wi-Fi polling of `GET /v1/hud` with light sleep on
+    battery. Settings are in NVS; a provisioning record is accepted over USB only.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**: `idf.py build` with ESP-IDF v5.4.2 had no warnings (app
+    0xff270 bytes, 32% of the partition free), and `make -C test/host test` passed 19 tests. The tests
+    parse the three fixtures and render every page.
+  - 2026-12-02, the pull request's CI passed (container `espressif/idf:v5.4.2`, host tests and
+    firmware build, 1 job).
+  - No release yet; publishing is AH-332. Hardware is **not checked** (AH-330, AH-331).
+
 - [x] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
   `[hud] upstream = "http://HOST:PORT"` and `upstream_token = "${NAME}"` make the hub poll that host's
   `GET /v1/hud?rev=<its rev>` every 10 s (5 s timeout). The token comes only from the environment, and a
