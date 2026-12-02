@@ -10,6 +10,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-02
+
 ### Added
 - Desk HUD over a serial port: with `[hud] enabled = true` and `serial_port`, the resident sends a
   read-only snapshot of session states (working, needs you, done, idle) and Claude and Codex quota
@@ -28,12 +30,16 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   Templates can use `{session_name}` (AH-322).
 
 ### Fixed
-- The serial HUD no longer reopens its port after each message from the device on macOS and Linux
-  (AH-327).
 - The macOS resident no longer grows without bound: its event loop now drains an autorelease
   pool on every turn, so events, card frames and their layer backings are freed. Before, an
   animating card leaked about 40 MB per second and a resident left running for days could reach
   tens of gigabytes (AH-321).
+
+### Known limitations
+- The desk HUD has not been checked on hardware yet: over USB and Wi-Fi on each platform (AH-331),
+  and through RDP COM-port redirection (AH-330). Its firmware for the reTerminal Sticky is in
+  [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud).
+- `GET /v1/hud` and the relay use plain HTTP: keep them on a private network or inside a VPN.
 
 ## [0.18.0] - 2026-11-20
 
@@ -603,6 +609,7 @@ configuration work.
   by user id only; there is no logon-session equivalent.
 
 [Unreleased]: https://github.com/proprock/aHerald/compare/v0.18.0...HEAD
+[0.20.0]: https://github.com/proprock/aHerald/compare/v0.18.0...v0.20.0
 [0.18.0]: https://github.com/proprock/aHerald/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/proprock/aHerald/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/proprock/aHerald/compare/v0.15.0...v0.16.0
