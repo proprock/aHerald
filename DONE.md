@@ -21,8 +21,9 @@ passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
     the bar showed `NO LINK`, a bolt, the battery and the percent; the bolt went away when the cable
     was pulled; Wi-Fi then showed its icon and the last status message.
   - Charge compared with the stock firmware: ours showed 97%, the stock firmware 100% right after.
-    Close, but not an exact comparison: the stock flash took long, and the Sticky was charging on the
-    cable meanwhile. After restoring our firmware and settings, the Wi-Fi icon came back on screen.
+    The stock flash took long, and the Sticky was charging on the cable meanwhile. After restoring our
+    firmware and settings, ours showed 100% too, so the gap was the charging, not the reading. The
+    Wi-Fi icon came back on screen.
 
 - [x] **AH-342 — Wi-Fi takes over only a poll interval after USB went stale (aHerald-hud).**
   After the cable was pulled, `STALE 1m` showed for up to a minute before the first Wi-Fi poll.
