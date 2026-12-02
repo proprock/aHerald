@@ -111,6 +111,19 @@ impl Device {
         }
     }
 
+    /// The next snapshot frame that has `count` sessions, skipping heartbeats and earlier frames
+    /// (the worker may send the empty snapshot before the test's first event).
+    fn snapshot_with(&mut self, count: usize, limit: Duration) -> Option<Snapshot> {
+        let deadline = Instant::now() + limit;
+        while let Some(snapshot) = self.snapshot(deadline.saturating_duration_since(Instant::now()))
+        {
+            if snapshot.sessions.len() == count {
+                return Some(snapshot);
+            }
+        }
+        None
+    }
+
     /// The next snapshot frame, skipping heartbeats.
     fn snapshot(&mut self, limit: Duration) -> Option<Snapshot> {
         let deadline = Instant::now() + limit;
@@ -161,8 +174,9 @@ fn a_change_reaches_the_device_as_a_snapshot_frame() {
     let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
     let hub = Hub::start(settings);
     hub.observe(&activity("s1"));
-    let snapshot = device.snapshot(WAIT).expect("a snapshot");
-    assert_eq!(snapshot.sessions.len(), 1);
+    let snapshot = device
+        .snapshot_with(1, WAIT)
+        .expect("a snapshot with the session");
     assert_eq!(snapshot.sessions[0].state, State::Working);
 }
 
@@ -172,7 +186,9 @@ fn a_hello_gets_the_current_snapshot_again() {
     let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
     let hub = Hub::start(settings);
     hub.observe(&activity("s1"));
-    let first = device.snapshot(WAIT).expect("a snapshot");
+    let first = device
+        .snapshot_with(1, WAIT)
+        .expect("a snapshot with the session");
     device.send(r#"{"hello":{"fw":"0.1.0","proto":[1],"w":480,"h":800}}"#);
     let again = device.snapshot(WAIT).expect("a snapshot after hello");
     assert_eq!(again.rev, first.rev);
@@ -184,7 +200,9 @@ fn an_unchanged_snapshot_is_confirmed_by_a_heartbeat() {
     let (settings, _) = settings(Some(device.path.clone()), Duration::from_millis(200));
     let hub = Hub::start(settings);
     hub.observe(&activity("s1"));
-    device.snapshot(WAIT).expect("a snapshot");
+    device
+        .snapshot_with(1, WAIT)
+        .expect("a snapshot with the session");
     let beat = device.next(WAIT).expect("a heartbeat");
     assert!(beat.get("hb").and_then(|v| v.as_i64()).is_some(), "{beat}");
 }
