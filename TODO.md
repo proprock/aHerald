@@ -912,7 +912,7 @@ when convenient.
 ## Milestone 16 — Desk HUD on the reTerminal Sticky (2026-12-02)
 
 Research and the owner's decisions: [docs/notes/hud-sticky-research.md](docs/notes/hud-sticky-research.md).
-Draft wire format: [docs/notes/hud-protocol-v1.md](docs/notes/hud-protocol-v1.md). Agreed 2026-12-02:
+Wire format: [docs/hud-protocol.md](docs/hud-protocol.md). Agreed 2026-12-02:
 
 - The HUD builds on Seeed's MIT `OSHW-reTerminal-Sticky` components; no third-party Sticky firmware.
 - The firmware lives in a separate C++ (ESP-IDF) repository.
@@ -921,20 +921,6 @@ Draft wire format: [docs/notes/hud-protocol-v1.md](docs/notes/hud-protocol-v1.md
 Everything below is opt-in under `[hud]` and off by default. The device is read-only: no record answers
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
-
-- [ ] **AH-324 — `hud` model and frozen protocol v1.**
-  Depends on nothing.
-  - Add a platform-independent module that builds the v1 snapshot from the resident's session events
-    and the existing Claude (statusLine or API) and Codex usage snapshots.
-  - Session ids are salted hashes; labels follow `include_folder` and `include_session_name`.
-  - `rev` changes only when the content changes; the snapshot keeps the 2048-byte cap and its order of
-    dropping.
-  - Freeze the draft into `docs/hud-protocol.md` with sanitized fixtures (`tests/fixtures/hud/`) that
-    the firmware repository can reuse.
-
-  Acceptance: unit tests, red first, for each state transition, the cap and `more`, unchanged `rev` on
-  a content-free update, labels absent without their opt-ins, and quota windows absent when unknown.
-  Fixtures round-trip.
 
 - [ ] **AH-325 — USB serial transport on Windows, macOS and Linux.**
   Depends on AH-324.

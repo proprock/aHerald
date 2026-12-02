@@ -1,7 +1,10 @@
-# aHerald HUD protocol v1 — draft (AH-323)
+# aHerald HUD protocol v1
 
-Status: **draft**, nothing implemented. AH-324 freezes it, with fixtures, when the model lands. The
-background is in [hud-sticky-research.md](hud-sticky-research.md).
+The wire format between aHerald and a desk HUD device such as the reTerminal Sticky. The snapshot
+is built by `src/hud.rs` (AH-324). The transports are added by AH-325 (USB serial), AH-326
+(`GET /v1/hud`), AH-327 (provisioning) and AH-328 (relay). Sample snapshots for device tests are in
+[`tests/fixtures/hud/`](../tests/fixtures/hud/); aHerald's tests check that each one parses and stays
+within the size cap. Background: [notes/hud-sticky-research.md](notes/hud-sticky-research.md).
 
 The protocol carries one read-only snapshot of aHerald's state to a desk device. The device can only
 announce itself and read. It can never answer an agent, dismiss a card or send a command.
@@ -35,14 +38,15 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `stale_after` | Seconds. With no snapshot or heartbeat for that long, the device shows its data as stale. |
 | `sessions[].id` | 8 hex digits: a hash of the session id under a per-resident random salt. Never the raw id. |
 | `sessions[].harness` | `claude`, `codex`, `opencode`, `pi`, `goose`, `crush` or `other`. |
-| `sessions[].label` | Optional, at most 40 characters: the folder name only with `include_folder = true`, the session name only with `include_session_name = true` (the same switches as forwarding). |
-| `sessions[].state` | `working`, `needs_you` (permission or input wait), `done` (turn ended) or `idle`. |
+| `sessions[].label` | Optional, at most 40 characters, control and bidirectional-override characters removed. With `[hud] include_session_name = true`, the known session name; else with `[hud] include_folder = true`, the folder name; otherwise absent. |
+| `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
-| `usage.<agent>.<window>` | `used` in whole percent, 0–100; `resets` in Unix seconds. A window aHerald does not know is absent. An agent with no quota source is absent. |
+| `more` | Present only when sessions were dropped to keep the size cap: how many. |
+| `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent; an agent with no quota is absent. |
 
-A sender keeps the snapshot within 2048 bytes: it orders sessions `needs_you`, `working`, `done`, `idle`,
-then by most recent `since`, and drops sessions from the end. The number dropped goes in
-`"more": <n>`.
+Sessions are ordered `needs_you`, `working`, `done`, `idle`, then by the most recent `since`. To stay
+within 2048 bytes the sender drops sessions from the end and counts them in `more`. aHerald remembers at
+most 32 sessions and forgets the one with the oldest `since` first.
 
 ## USB serial
 

@@ -1,7 +1,11 @@
 //! The desk HUD's view of the resident: one read-only snapshot of session states and quota
 //! (`docs/hud-protocol.md`). Pure: time is passed in and nothing here does I/O, so the
 //! transports (serial, `GET /v1/hud`) only encode what this module builds.
-use crate::{agent::Agent, events::Event, usage::Bucket};
+use crate::{
+    agent::Agent,
+    events::{Event, Kind, Source},
+    usage::{Bucket, Window as UsageWindow},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -82,36 +86,246 @@ pub struct Labels {
     pub session_name: bool,
 }
 
-#[derive(Default)]
+/// Harness keys a snapshot names; any other external harness reads `other`.
+const HARNESSES: [&str; 6] = ["claude", "codex", "opencode", "pi", "goose", "crush"];
+
+struct Tracked {
+    harness: &'static str,
+    session_id: String,
+    folder: Option<String>,
+    name: Option<String>,
+    /// `Done` here may read `Idle` in a snapshot, by age.
+    state: State,
+    since: i64,
+}
+
 pub struct Model {
-    _labels: Labels,
+    labels: Labels,
+    salt: u64,
+    sessions: Vec<Tracked>,
+    quota: BTreeMap<&'static str, Quota>,
+    rev: u64,
+    last: Option<String>,
 }
 
 impl Model {
     /// A model with a random per-process salt for session ids.
     pub fn new(labels: Labels) -> Self {
-        Self { _labels: labels }
-    }
-
-    /// Takes one resident event into the session states.
-    pub fn observe(&mut self, _event: &Event, _now: i64) {}
-
-    /// Sets or clears the known name of a session, as `include_session_name` allows.
-    pub fn set_name(&mut self, _harness: &str, _session_id: &str, _name: Option<&str>) {}
-
-    /// Sets an agent's quota from its usage bucket; `None` removes it.
-    pub fn set_quota(&mut self, _agent: Agent, _bucket: Option<&Bucket>) {}
-
-    /// The snapshot at `now`.
-    pub fn snapshot(&mut self, now: i64) -> Snapshot {
-        Snapshot {
-            v: VERSION,
-            rev: 0,
-            now,
-            stale_after: STALE_AFTER_SECS,
+        use std::hash::{BuildHasher, Hasher};
+        let salt = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        Self {
+            labels,
+            salt,
             sessions: Vec::new(),
-            more: 0,
-            usage: BTreeMap::new(),
+            quota: BTreeMap::new(),
+            rev: 0,
+            last: None,
         }
     }
+
+    /// Takes one resident event into the session states. Internal sources, events without a
+    /// session and warnings change nothing.
+    pub fn observe(&mut self, event: &Event, now: i64) {
+        let Some(harness) = harness(&event.source) else {
+            return;
+        };
+        let Some(session_id) = event.session_id.as_deref() else {
+            return;
+        };
+        let at = self
+            .sessions
+            .iter()
+            .position(|s| s.harness == harness && s.session_id == session_id);
+        if event.ended {
+            if let Some(at) = at {
+                self.sessions.remove(at);
+            }
+            return;
+        }
+        let state = if event.activity {
+            State::Working
+        } else {
+            match event.kind {
+                Kind::PermissionRequired | Kind::InputRequired => State::NeedsYou,
+                Kind::TurnComplete | Kind::Error | Kind::Interrupted => State::Done,
+                Kind::ContextWarning | Kind::IdleWarning => return,
+            }
+        };
+        let at = match at {
+            Some(at) => at,
+            None => {
+                if self.sessions.len() >= MAX_SESSIONS
+                    && let Some(oldest) =
+                        (0..self.sessions.len()).min_by_key(|&i| self.sessions[i].since)
+                {
+                    self.sessions.remove(oldest);
+                }
+                self.sessions.push(Tracked {
+                    harness,
+                    session_id: session_id.to_owned(),
+                    folder: None,
+                    name: None,
+                    state,
+                    since: now,
+                });
+                self.sessions.len() - 1
+            }
+        };
+        let session = &mut self.sessions[at];
+        if let Some(folder) = &event.folder {
+            session.folder = Some(clean(folder));
+        }
+        if session.state != state {
+            session.state = state;
+            session.since = now;
+        }
+    }
+
+    /// Sets or clears the known name of a session, as `include_session_name` allows.
+    pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) {
+        if let Some(session) = self
+            .sessions
+            .iter_mut()
+            .find(|s| s.harness == harness && s.session_id == session_id)
+        {
+            session.name = name.map(clean).filter(|n| !n.is_empty());
+        }
+    }
+
+    /// Sets an agent's quota from its usage bucket: the primary window as the five-hour one and
+    /// the secondary as the seven-day one. `None` removes it.
+    pub fn set_quota(&mut self, agent: Agent, bucket: Option<&Bucket>) {
+        let quota = bucket.map(|b| Quota {
+            five_hour: b.primary.as_ref().and_then(window),
+            seven_day: b.secondary.as_ref().and_then(window),
+        });
+        match quota {
+            Some(q) if q.five_hour.is_some() || q.seven_day.is_some() => {
+                self.quota.insert(agent.key(), q);
+            }
+            _ => {
+                self.quota.remove(agent.key());
+            }
+        }
+    }
+
+    /// The snapshot at `now`. Its revision moves only when something but `now` changed.
+    pub fn snapshot(&mut self, now: i64) -> Snapshot {
+        let mut sessions: Vec<Session> = self
+            .sessions
+            .iter()
+            .map(|t| {
+                let (state, since) = if t.state == State::Done && now - t.since >= IDLE_AFTER_SECS {
+                    (State::Idle, t.since + IDLE_AFTER_SECS)
+                } else {
+                    (t.state, t.since)
+                };
+                Session {
+                    id: self.hash(t),
+                    harness: t.harness.to_owned(),
+                    label: self.label(t),
+                    state,
+                    since,
+                }
+            })
+            .collect();
+        sessions.sort_by(|a, b| {
+            urgency(a.state)
+                .cmp(&urgency(b.state))
+                .then(b.since.cmp(&a.since))
+        });
+        let mut snapshot = Snapshot {
+            v: VERSION,
+            rev: self.rev,
+            now,
+            stale_after: STALE_AFTER_SECS,
+            sessions,
+            more: 0,
+            usage: self
+                .quota
+                .iter()
+                .map(|(k, q)| ((*k).to_owned(), *q))
+                .collect(),
+        };
+        // Leave room for the largest revision and time a snapshot can carry.
+        while snapshot.encode().len() + 40 > MAX_BYTES && snapshot.sessions.pop().is_some() {
+            snapshot.more += 1;
+        }
+        let content = Snapshot {
+            rev: 0,
+            now: 0,
+            ..snapshot.clone()
+        }
+        .encode();
+        if self.last.as_deref() != Some(content.as_str()) {
+            self.rev += 1;
+            self.last = Some(content);
+        }
+        snapshot.rev = self.rev;
+        snapshot
+    }
+
+    fn hash(&self, t: &Tracked) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.salt.hash(&mut hasher);
+        t.harness.hash(&mut hasher);
+        t.session_id.hash(&mut hasher);
+        format!("{:08x}", hasher.finish() as u32)
+    }
+
+    fn label(&self, t: &Tracked) -> Option<String> {
+        let name = t.name.clone().filter(|_| self.labels.session_name);
+        name.or_else(|| t.folder.clone().filter(|_| self.labels.folder))
+    }
+}
+
+fn harness(source: &Source) -> Option<&'static str> {
+    match source {
+        Source::ClaudeHook => Some("claude"),
+        Source::CodexHook => Some("codex"),
+        Source::External(key) => Some(
+            HARNESSES
+                .iter()
+                .find(|h| **h == key.as_str())
+                .copied()
+                .unwrap_or("other"),
+        ),
+        Source::Usage | Source::App | Source::Demo => None,
+    }
+}
+
+fn urgency(state: State) -> u8 {
+    match state {
+        State::NeedsYou => 0,
+        State::Working => 1,
+        State::Done => 2,
+        State::Idle => 3,
+    }
+}
+
+fn window(w: &UsageWindow) -> Option<Window> {
+    let used = w.used_percent?;
+    used.is_finite().then(|| Window {
+        used: used.round().clamp(0.0, 100.0) as u8,
+        resets: w.resets_at,
+    })
+}
+
+/// Drawable text: control and bidirectional-override characters dropped, whitespace folded,
+/// cut to [`MAX_LABEL_CHARS`].
+fn clean(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_LABEL_CHARS)
+        .collect()
 }

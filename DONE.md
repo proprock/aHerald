@@ -3,11 +3,26 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-324 — `hud` model and frozen protocol v1.**
+  `src/hud.rs` builds the HUD snapshot from resident events and usage buckets. Activity is
+  `working`; permission and input waits are `needs_you`; a turn end, error or interrupt is `done`,
+  and reads `idle` after 10 minutes. A session end removes the session, and warnings and internal
+  sources change nothing. Session ids go out as 8-hex hashes under a per-process salt. Labels need
+  `include_session_name` or `include_folder`, and are cleaned and cut to 40 characters. Quota comes
+  from the primary and secondary windows. `rev` moves only when the content changes. The snapshot
+  stays within 2048 bytes and counts the sessions it dropped in `more`; at most 32 sessions are
+  remembered. The draft became `docs/hud-protocol.md`, and sample snapshots for the firmware are in
+  `tests/fixtures/hud/`.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**: 19 tests in `tests/api/hud.rs`, red before the model
+    (15 failing) and green after. `cargo fmt --check`, workspace Clippy and the workspace
+    all-targets tests passed.
+  - Windows and macOS **compiled/tested in CI only** (pure module, no platform code).
+
 - [x] **AH-323 — Research a desk HUD on the reTerminal Sticky.**
   Studied Seeed's official MIT `OSHW-reTerminal-Sticky` components, the "token on the device" idea
   and the VPN + RDP case. The owner chose Seeed's components as the base, a separate C++ firmware
   repository, and USB plus Wi-Fi polling of aHerald. Deliverables:
-  `docs/notes/hud-sticky-research.md`, the draft `docs/notes/hud-protocol-v1.md`, and Milestone 16 (AH-324 to AH-331) in `TODO.md`.
+  `docs/notes/hud-sticky-research.md`, the draft `docs/notes/hud-protocol-v1.md` (now `docs/hud-protocol.md`), and Milestone 16 (AH-324 to AH-331) in `TODO.md`.
   - 2026-12-02, documentation only; no builds or tests were run (`AGENTS.md`). Sources are pinned by
     commit in the note.
 

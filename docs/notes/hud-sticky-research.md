@@ -9,7 +9,7 @@ Research, 2026-12-02. No code was changed. This note answers four questions from
    (running the agent and aHerald) over VPN and RDP?
 
 The follow-up tickets are AH-324 to AH-331 in `TODO.md`. The draft wire format is
-[hud-protocol-v1.md](hud-protocol-v1.md).
+[docs/hud-protocol.md](../hud-protocol.md).
 
 ## Owner decisions (2026-12-02)
 
@@ -82,7 +82,7 @@ Possible, but not recommended.
      `include_session_name`).
    - No I/O; tested on every platform.
 2. **Protocol "aHerald HUD v1".** One full snapshot per message, no deltas: an e-paper screen redraws
-   anyway. See [hud-protocol-v1.md](hud-protocol-v1.md).
+   anyway. See [docs/hud-protocol.md](../hud-protocol.md).
    - The device sends only `hello`.
    - The protocol has **no** permission, answer or command records.
    - The specification and fixtures live in aHerald; the firmware tests against them.
