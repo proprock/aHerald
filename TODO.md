@@ -982,12 +982,24 @@ AH-327, AH-328 and AH-329 when convenient.
   - A portrait layout for every page.
 
   Acceptance: host tests for the orientation choice and both layouts; checked by hand on the Sticky.
+  - Progress (2026-12-02, aHerald-hud branch `feature/AH-335-auto-rotate`): all four orientations
+    checked by hand on the Sticky. On the device a turn shows once the device stands still for 0.3 s
+    (no sideways stop when turned over); drawing and turning a page takes 12-80 ms; the full refresh
+    of the new layout takes about 2 s (see AH-338).
 
 - [ ] **AH-336 — The tray's quota line in the HUD firmware (aHerald-hud).**
   Depends on AH-334 and AH-335. Show what AH-334 sends (status, spend line, remain or used), in both
   orientations, and keep showing the two windows when only they come.
 
   Acceptance: host tests render the AH-334 fixtures; checked by hand on the Sticky.
+
+- [ ] **AH-338 — Decide how the HUD refreshes the panel after a turn (aHerald-hud).**
+  Depends on AH-335. Measured on the device: after a turn the full monochrome refresh takes about
+  1.96 s, most of the delay. A partial refresh would be faster but may leave a faint ghost of the old
+  layout until the next full refresh (every 20 partial ones, or the OK button). The owner decides
+  later; measure the partial refresh after a turn first.
+
+  Acceptance: the owner's choice is recorded and, if it changes the refresh, checked by hand.
 
 - [ ] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
   Depends on AH-325. The HUD's only per-OS code is opening the serial port (termios in
