@@ -946,8 +946,9 @@ AH-327, AH-328 and AH-329 when convenient.
   - Unplugged, firmware 0.1.0 greyed the panel about a minute later: automatic light sleep cut a
     refresh short. With light sleep off (aHerald-hud pull request #1), unplugging shows `STALE` after
     `stale_after` and the panel stays sharp.
-  - After the cable comes back, the resident reopens the port only at the next agent event; see the
-    reconnect decision. Still to check on Linux: latency.
+  - After the cable comes back, the resident reopens the port only at the next agent event. The owner
+    decided on 2026-12-02 to keep that (unplugging is rare and recovery on the next event works); it
+    is documented in `docs/configuration.md`. Still to check on Linux: latency.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain

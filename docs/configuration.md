@@ -357,11 +357,14 @@ include_session_name = false
   when they are on.
 - Session ids go out as short salted hashes. Labels are off unless `include_folder` (the folder name)
   or `include_session_name` (the known session name) is on.
-- The port is 115200 baud, 8N1, with DTR and RTS held low so a board with auto-reset does not
-  restart. aHerald opens it when there is something to send and writes only when the snapshot
+- The port is 115200 baud, 8N1, and aHerald holds DTR and RTS low once it is open. A board with
+  auto-reset, such as the reTerminal Sticky, still restarts once when the port opens; its hello after
+  boot brings the snapshot back about two seconds later. aHerald opens it when there is something to send and writes only when the snapshot
   changes, when the device says hello, and as a heartbeat every 20 seconds. Hooks never wait for it.
 - A port that cannot be opened is shown once as a card. After the device was there, a missing port
-  is taken as unplugged and tried again at the next change, without a card.
+  is taken as unplugged and tried again at the next change, without a card. So after the cable comes
+  back, the device updates with the next agent event, not at once: an idle resident does not wake up
+  to look for it. Meanwhile the device shows its last view as stale.
 - The device can only read: nothing it sends answers an agent or dismisses a card.
 - **Tray switch (AH-333):** with `[hud]` on, the tray menu has a **HUD** item right after Messenger
   (Windows, macOS and Linux). Off lets go of the serial port, sends nothing, and `GET /v1/hud` answers
