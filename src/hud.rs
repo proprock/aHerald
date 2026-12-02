@@ -3,8 +3,10 @@
 //! transports (serial, `GET /v1/hud`) only encode what this module builds.
 use crate::{
     agent::Agent,
+    config::UsageDisplay,
     events::{Event, Kind, Source},
-    usage::{Bucket, Window as UsageWindow},
+    usage::Window as UsageWindow,
+    usage_service::View,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -48,15 +50,36 @@ pub struct Window {
     pub resets: Option<i64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What the tray's usage line of one agent says (`View::compact`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Quota {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub five_hour: Option<Window>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seven_day: Option<Window>,
+    /// `loading`, `unavailable` or `disabled`; absent while the quota is current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// An account without windows that is billed instead, as the tray's spend line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend: Option<Spend>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// `Claude enterprise: spend 0.74 / 100.00 USD (0.74%)` in the tray.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spend {
+    /// `spend`, or `extra` for extra usage.
+    pub kind: String,
+    pub plan: String,
+    pub used: String,
+    pub limit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub v: u32,
     pub rev: u64,
@@ -66,6 +89,9 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more: usize,
     pub usage: BTreeMap<String, Quota>,
+    /// Whether the tray shows quota as `remain`ing or `used`; `used` above is always the used part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_display: Option<String>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -106,6 +132,7 @@ pub struct Model {
     salt: u64,
     sessions: Vec<Tracked>,
     quota: BTreeMap<&'static str, Quota>,
+    display: UsageDisplay,
     rev: u64,
     last: Option<String>,
 }
@@ -122,6 +149,7 @@ impl Model {
             salt,
             sessions: Vec::new(),
             quota: BTreeMap::new(),
+            display: UsageDisplay::default(),
             rev: 0,
             last: None,
         }
@@ -212,21 +240,51 @@ impl Model {
             .collect()
     }
 
-    /// Sets an agent's quota from its usage bucket: the primary window as the five-hour one and
-    /// the secondary as the seven-day one. `None` removes it.
-    pub fn set_quota(&mut self, agent: Agent, bucket: Option<&Bucket>) {
-        let quota = bucket.map(|b| Quota {
-            five_hour: b.primary.as_ref().and_then(window),
-            seven_day: b.secondary.as_ref().and_then(window),
-        });
-        match quota {
-            Some(q) if q.five_hour.is_some() || q.seven_day.is_some() => {
-                self.quota.insert(agent.key(), q);
-            }
-            _ => {
-                self.quota.remove(agent.key());
-            }
-        }
+    /// Sets an agent's quota from what its usage service says, as the tray's line does: the
+    /// primary window as the five-hour one, the secondary as the seven-day one. `None` removes it.
+    pub fn set_usage(&mut self, agent: Agent, view: Option<&View>) {
+        let Some(view) = view else {
+            self.quota.remove(agent.key());
+            return;
+        };
+        let bucket = view.bucket();
+        let status = view.status();
+        let spend =
+            bucket
+                .and_then(crate::usage_service::spend_only)
+                .map(|(kind, plan, allowance)| {
+                    let amount = |value: &Option<String>| clean(value.as_deref().unwrap_or("—"));
+                    Spend {
+                        kind: kind.to_owned(),
+                        plan: clean(&plan),
+                        used: amount(&allowance.used),
+                        limit: amount(&allowance.limit),
+                        currency: allowance
+                            .currency
+                            .as_deref()
+                            .map(clean)
+                            .filter(|c| !c.is_empty()),
+                        // Two decimals at most, as the tray shows it, so noise does not move `rev`.
+                        percent: allowance
+                            .percent
+                            .filter(|p| p.is_finite())
+                            .map(|p| (p * 100.0).round() / 100.0),
+                    }
+                });
+        self.quota.insert(
+            agent.key(),
+            Quota {
+                five_hour: bucket.and_then(|b| b.primary.as_ref()).and_then(window),
+                seven_day: bucket.and_then(|b| b.secondary.as_ref()).and_then(window),
+                status: (status != "current").then(|| status.to_owned()),
+                spend,
+            },
+        );
+    }
+
+    /// How the tray shows quota, `[codex.usage] display`.
+    pub fn set_usage_display(&mut self, display: UsageDisplay) {
+        self.display = display;
     }
 
     /// The snapshot at `now`. Its revision moves only when something but `now` changed.
@@ -264,8 +322,15 @@ impl Model {
             usage: self
                 .quota
                 .iter()
-                .map(|(k, q)| ((*k).to_owned(), *q))
+                .map(|(k, q)| ((*k).to_owned(), q.clone()))
                 .collect(),
+            usage_display: Some(
+                match self.display {
+                    UsageDisplay::Remain => "remain",
+                    UsageDisplay::Used => "used",
+                }
+                .to_owned(),
+            ),
         };
         // Leave room for the largest revision and time a snapshot can carry.
         while snapshot.encode().len() + 40 > MAX_BYTES && snapshot.sessions.pop().is_some() {

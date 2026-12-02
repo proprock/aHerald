@@ -8,7 +8,7 @@ use crate::{
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
     hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
     serial::{Port, Ready, Waker},
-    usage::Bucket,
+    usage_service::View,
 };
 use std::{
     sync::{
@@ -139,11 +139,17 @@ impl Hub {
     }
 
     /// Takes an agent's quota; never blocks on I/O.
-    pub fn usage(&self, agent: Agent, bucket: Option<&Bucket>) {
+    pub fn usage(&self, agent: Agent, view: Option<&View>) {
         if self.shared.relay.is_some() {
             return;
         }
-        lock(&self.shared.model).set_quota(agent, bucket);
+        lock(&self.shared.model).set_usage(agent, view);
+        self.shared.wake();
+    }
+
+    /// Takes how the tray shows quota.
+    pub fn usage_display(&self, display: crate::config::UsageDisplay) {
+        lock(&self.shared.model).set_usage_display(display);
         self.shared.wake();
     }
 
@@ -333,7 +339,7 @@ fn resolve_names(shared: &Shared, settings: &Settings) {
 static RUNNING: Mutex<Option<Hub>> = Mutex::new(None);
 /// The last quota of each agent, kept whether or not the HUD runs, so a hub started after the
 /// usage services published still shows it.
-static LAST_USAGE: Mutex<Vec<(Agent, Option<Bucket>)>> = Mutex::new(Vec::new());
+static LAST_USAGE: Mutex<Vec<(Agent, Option<View>)>> = Mutex::new(Vec::new());
 
 fn running() -> MutexGuard<'static, Option<Hub>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
@@ -373,8 +379,9 @@ pub fn start(config: &crate::config::Config) {
         notice: Box::new(crate::notice::post),
         upstream,
     });
-    for (agent, bucket) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        hub.usage(*agent, bucket.as_ref());
+    hub.usage_display(config.codex.usage.display);
+    for (agent, view) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        hub.usage(*agent, view.as_ref());
     }
     *running() = Some(hub);
 }
@@ -406,14 +413,14 @@ pub fn observe(event: &Event) {
 }
 
 /// Records an agent's quota and hands it to the HUD, if it runs.
-pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
+pub fn usage(agent: Agent, view: Option<&View>) {
     {
         let mut last = LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner());
         last.retain(|(a, _)| *a != agent);
-        last.push((agent, bucket.cloned()));
+        last.push((agent, view.cloned()));
     }
     if let Some(hub) = running().as_ref() {
-        hub.usage(agent, bucket);
+        hub.usage(agent, view);
     }
 }
 
