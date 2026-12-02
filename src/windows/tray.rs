@@ -304,6 +304,7 @@ mod tests {
             sound,
             visual,
             messenger,
+            hud: None,
             paused,
             context,
             idle,

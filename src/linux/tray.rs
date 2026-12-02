@@ -309,6 +309,8 @@ impl Tray {
             state.revision = state.revision.wrapping_add(1);
         }
     }
+    /// The state of the HUD switch, or `None` when `[hud]` is off (the item is then hidden).
+    pub fn set_hud(&self, _hud: Option<bool>) {}
     pub fn set_usage(
         &self,
         codex: Option<String>,
@@ -503,6 +505,27 @@ mod tests {
         tray.set_messenger(Some(true));
         assert_eq!(revision(), before.wrapping_add(1));
         tray.set_messenger(None);
+        assert_eq!(revision(), before.wrapping_add(2));
+    }
+
+    #[test]
+    fn the_hud_switch_is_a_checkmark_and_changing_it_bumps_the_revision_once() {
+        let tray = Tray::start(true, true, false, || {});
+        let revision = || tray.state.lock().unwrap().revision;
+        let before = revision();
+        tray.set_hud(Some(true));
+        assert_eq!(revision(), before.wrapping_add(1));
+        tray.set_hud(Some(true));
+        assert_eq!(revision(), before.wrapping_add(1));
+        let state = tray.state.lock().unwrap().clone();
+        let h = tag(Command::Hud);
+        assert_eq!(String::try_from(text(&state, h, "label")).unwrap(), "HUD");
+        assert_eq!(
+            i32::try_from(text(&state, h, "toggle-state")).unwrap(),
+            1
+        );
+        drop(state);
+        tray.set_hud(None);
         assert_eq!(revision(), before.wrapping_add(2));
     }
 

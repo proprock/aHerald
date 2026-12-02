@@ -297,6 +297,7 @@ impl Ui {
                     sound,
                     visual,
                     messenger,
+                    hud: None,
                     paused,
                     context,
                     idle,
@@ -427,6 +428,7 @@ impl Ui {
                     Effect::ToggleMessenger => {
                         crate::forward::toggle();
                     }
+                    Effect::ToggleHud => {}
                     Effect::OpenConfig => {
                         crate::resident_request::open_configuration(&self.config_path)
                     }

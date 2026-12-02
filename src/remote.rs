@@ -39,8 +39,17 @@ const POLL: Duration = Duration::from_millis(20);
 /// How the listener hands an event to the resident: the same decision the local pipe makes.
 pub type Deliver = Arc<dyn Fn(Request) -> Response + Send + Sync>;
 
-/// Where `GET /v1/hud` reads the desk HUD's snapshot; `None` while the HUD does not run.
-pub type HudSource = Arc<dyn Fn() -> Option<crate::hud::Snapshot> + Send + Sync>;
+/// What `GET /v1/hud` can show now.
+pub enum HudView {
+    /// The HUD is paused from the tray, or does not run.
+    Off,
+    /// A relay with nothing fresh from its upstream.
+    Waiting,
+    Ready(crate::hud::Snapshot),
+}
+
+/// Where `GET /v1/hud` reads the desk HUD's snapshot.
+pub type HudSource = Arc<dyn Fn() -> HudView + Send + Sync>;
 
 /// What the listener needs to serve; built once by the resident.
 pub struct Context {
@@ -210,9 +219,10 @@ fn hud(context: &Context, head: &Head) -> Reply {
         Some(Ok(n)) => n,
         Some(Err(())) => return Reply::status(400),
     };
-    // A relay whose upstream went quiet: no answer, so the device marks its data stale.
-    let Some(snapshot) = source() else {
-        return Reply::status(503);
+    let snapshot = match source() {
+        HudView::Ready(snapshot) => snapshot,
+        // A relay whose upstream went quiet: no answer, so the device marks its data stale.
+        HudView::Waiting | HudView::Off => return Reply::status(503),
     };
     if snapshot.rev == seen {
         return Reply::status(204);
@@ -400,7 +410,7 @@ pub fn start_if_enabled(
     };
     let hud: Option<HudSource> = hud_token
         .is_some()
-        .then(|| Arc::new(crate::hud_service::snapshot) as HudSource);
+        .then(|| Arc::new(crate::hud_service::view) as HudSource);
     let context = Arc::new(Context {
         config: config.clone(),
         token,
@@ -709,7 +719,7 @@ mod tests {
                 model.snapshot(100);
                 event.activity = !event.activity;
             }
-            Some(model.snapshot(100))
+            HudView::Ready(model.snapshot(100))
         }));
         start(Arc::new(context))
     }
@@ -788,9 +798,19 @@ mod tests {
         let (context, _) = context("");
         let mut context = Arc::into_inner(context).unwrap();
         context.hud_token = Some(HUD_TOKEN.into());
-        context.hud = Some(Arc::new(|| None));
+        context.hud = Some(Arc::new(|| HudView::Waiting));
         let (_remote, addr) = start(Arc::new(context));
         assert_eq!(get(addr, Some(HUD_TOKEN), "/v1/hud?rev=0").0, 503);
+    }
+
+    #[test]
+    fn a_hud_paused_from_the_tray_answers_not_found() {
+        let (context, _) = context("");
+        let mut context = Arc::into_inner(context).unwrap();
+        context.hud_token = Some(HUD_TOKEN.into());
+        context.hud = Some(Arc::new(|| HudView::Off));
+        let (_remote, addr) = start(Arc::new(context));
+        assert_eq!(get(addr, Some(HUD_TOKEN), "/v1/hud?rev=0").0, 404);
     }
 
     #[test]

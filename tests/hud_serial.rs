@@ -241,6 +241,36 @@ fn stopping_the_hub_ends_its_worker_promptly() {
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 
+/// Paused from the tray, the hub lets go of the port, so another program can take it, and keeps
+/// taking events; resumed, it opens the port again and sends what changed meanwhile.
+#[test]
+fn a_paused_hub_lets_the_port_go_and_catches_up_when_resumed() {
+    let mut device = Device::new();
+    let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    device
+        .snapshot_with(1, WAIT)
+        .expect("a snapshot with the session");
+    hub.set_paused(true);
+    assert!(hub.paused());
+    let deadline = Instant::now() + WAIT;
+    let taken = loop {
+        match aherald::serial::Port::open(&device.path) {
+            Ok(port) => break port,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => panic!("the paused hub still holds the port: {error}"),
+        }
+    };
+    hub.observe(&activity("s2"));
+    drop(taken);
+    hub.set_paused(false);
+    assert!(!hub.paused());
+    device
+        .snapshot_with(2, WAIT)
+        .expect("the snapshot with both sessions after resuming");
+}
+
 mod provisioning {
     use super::*;
     use aherald::hud_provision::{Outcome, Provision, run};

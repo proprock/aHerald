@@ -10,6 +10,7 @@ pub enum Command {
     Sound,
     Visual,
     Messenger,
+    Hud,
     Pause,
     ContextWarnings,
     IdleWarnings,
@@ -20,12 +21,13 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 13] = [
+    pub const ALL: [Command; 14] = [
         Command::CodexSummary,
         Command::ClaudeSummary,
         Command::Sound,
         Command::Visual,
         Command::Messenger,
+        Command::Hud,
         Command::Pause,
         Command::ContextWarnings,
         Command::IdleWarnings,
@@ -59,12 +61,13 @@ pub struct Item {
 
 /// What the menu shows: the switches, and the usage lines of the enabled agents (each opens its
 /// own details). `messenger` is the state of the messenger switch, or `None` when no sink is
-/// configured (the item is then not listed).
+/// configured (the item is then not listed); `hud` likewise for the desk HUD and `[hud]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuState {
     pub sound: bool,
     pub visual: bool,
     pub messenger: Option<bool>,
+    pub hud: Option<bool>,
     pub paused: bool,
     pub context: bool,
     pub idle: bool,
@@ -77,6 +80,7 @@ pub fn items(state: &MenuState) -> Vec<Item> {
         sound,
         visual,
         messenger,
+        hud: _,
         paused,
         context,
         idle,
@@ -147,6 +151,7 @@ mod tests {
             sound,
             visual,
             messenger,
+            hud: None,
             paused,
             context,
             idle,
@@ -289,6 +294,33 @@ mod tests {
             assert_eq!(item(&list, Command::Messenger).label, "Messenger");
             assert_eq!(item(&list, Command::Messenger).checked, state);
             assert!(!item(&list, Command::Messenger).separator_before);
+        }
+    }
+
+    /// The HUD switch sits right after Messenger (or Pop-up without a sink), only with `[hud]` on.
+    #[test]
+    fn the_hud_switch_follows_messenger_and_only_when_configured() {
+        let with = |messenger, hud| {
+            items(&MenuState {
+                sound: true,
+                visual: true,
+                messenger,
+                hud,
+                ..MenuState::default()
+            })
+        };
+        assert!(!commands(&with(Some(true), None)).contains(&Command::Hud));
+        for (messenger, before) in [(Some(false), Command::Messenger), (None, Command::Visual)] {
+            for state in [false, true] {
+                let list = with(messenger, Some(state));
+                let order = commands(&list);
+                let at = order.iter().position(|c| *c == Command::Hud).unwrap();
+                assert_eq!(order[at - 1], before);
+                assert_eq!(order[at + 1], Command::Pause);
+                assert_eq!(item(&list, Command::Hud).label, "HUD");
+                assert_eq!(item(&list, Command::Hud).checked, state);
+                assert!(!item(&list, Command::Hud).separator_before);
+            }
         }
     }
 

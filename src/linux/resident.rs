@@ -533,6 +533,7 @@ impl Ui {
                     tray.set_messenger(crate::forward::enabled());
                 }
             }
+            Effect::ToggleHud => {}
             Effect::SwitchesChanged => {
                 let guard = lock(&self.state)?;
                 if let Some(tray) = &self.tray {

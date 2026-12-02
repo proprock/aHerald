@@ -148,6 +148,14 @@ impl Hub {
     pub fn snapshot(&self) -> Option<Snapshot> {
         self.shared.current()
     }
+
+    /// Pauses the link from the tray: the port is let go and nothing is sent until resumed. Events
+    /// and quota are still taken, so the device is current again at once.
+    pub fn set_paused(&self, _paused: bool) {}
+
+    pub fn paused(&self) -> bool {
+        false
+    }
 }
 
 impl Drop for Hub {
@@ -397,9 +405,24 @@ pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
     }
 }
 
-/// The resident's current snapshot, if the HUD runs.
-pub fn snapshot() -> Option<Snapshot> {
-    running().as_ref().and_then(Hub::snapshot)
+/// What `GET /v1/hud` shows now.
+pub fn view() -> crate::remote::HudView {
+    use crate::remote::HudView;
+    match running().as_ref().map(Hub::snapshot) {
+        Some(Some(snapshot)) => HudView::Ready(snapshot),
+        Some(None) => HudView::Waiting,
+        None => HudView::Off,
+    }
+}
+
+/// The state of the tray's HUD switch: `None` when `[hud]` is off (the item is then hidden).
+pub fn enabled() -> Option<bool> {
+    running().as_ref().map(|_| true)
+}
+
+/// Flips the tray's HUD switch and returns the new state; `None` when `[hud]` is off.
+pub fn toggle() -> Option<bool> {
+    enabled()
 }
 
 #[cfg(test)]
