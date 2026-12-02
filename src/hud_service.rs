@@ -51,6 +51,8 @@ struct Shared {
     /// `None` only when the OS refused one; then there is no worker to wake.
     waker: Option<Waker>,
     stop: AtomicBool,
+    /// Switched off from the tray: the port is closed and nothing is sent.
+    paused: AtomicBool,
 }
 
 pub struct Hub {
@@ -100,6 +102,7 @@ impl Hub {
             relay_result: Mutex::new(None),
             waker,
             stop: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
         });
         let poller = upstream.and_then(|upstream| {
             let wake = match Waker::new() {
@@ -151,10 +154,13 @@ impl Hub {
 
     /// Pauses the link from the tray: the port is let go and nothing is sent until resumed. Events
     /// and quota are still taken, so the device is current again at once.
-    pub fn set_paused(&self, _paused: bool) {}
+    pub fn set_paused(&self, paused: bool) {
+        self.shared.paused.store(paused, Ordering::Release);
+        self.shared.wake();
+    }
 
     pub fn paused(&self) -> bool {
-        false
+        self.shared.paused.load(Ordering::Acquire)
     }
 }
 
@@ -206,6 +212,12 @@ fn work(shared: &Shared, settings: Settings) {
     while !shared.stop.load(Ordering::Acquire) {
         resolve_names(shared, &settings);
         report_relay(shared, &settings, &mut relay_reported);
+        if shared.paused.load(Ordering::Acquire) {
+            // Closing the port lets another program take it; resuming opens it again at once.
+            (port, last_try) = (None, None);
+            waker.wait(None);
+            continue;
+        }
         let Some(open) = port.as_mut() else {
             let due = last_try.map_or(Duration::ZERO, |t| {
                 settings.retry.saturating_sub(t.elapsed())
@@ -408,21 +420,26 @@ pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
 /// What `GET /v1/hud` shows now.
 pub fn view() -> crate::remote::HudView {
     use crate::remote::HudView;
-    match running().as_ref().map(Hub::snapshot) {
-        Some(Some(snapshot)) => HudView::Ready(snapshot),
-        Some(None) => HudView::Waiting,
-        None => HudView::Off,
+    match running().as_ref() {
+        Some(hub) if !hub.paused() => match hub.snapshot() {
+            Some(snapshot) => HudView::Ready(snapshot),
+            None => HudView::Waiting,
+        },
+        _ => HudView::Off,
     }
 }
 
 /// The state of the tray's HUD switch: `None` when `[hud]` is off (the item is then hidden).
 pub fn enabled() -> Option<bool> {
-    running().as_ref().map(|_| true)
+    running().as_ref().map(|hub| !hub.paused())
 }
 
 /// Flips the tray's HUD switch and returns the new state; `None` when `[hud]` is off.
 pub fn toggle() -> Option<bool> {
-    enabled()
+    let guard = running();
+    let hub = guard.as_ref()?;
+    hub.set_paused(!hub.paused());
+    Some(!hub.paused())
 }
 
 #[cfg(test)]

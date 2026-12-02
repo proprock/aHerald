@@ -80,7 +80,7 @@ pub fn items(state: &MenuState) -> Vec<Item> {
         sound,
         visual,
         messenger,
-        hud: _,
+        hud,
         paused,
         context,
         idle,
@@ -106,6 +106,7 @@ pub fn items(state: &MenuState) -> Vec<Item> {
             "Messenger".to_owned(),
             messenger.unwrap_or(false),
         ),
+        (Command::Hud, "HUD".to_owned(), hud.unwrap_or(false)),
         (Command::Pause, "Pause notifications".to_owned(), paused),
         (
             Command::ContextWarnings,
@@ -121,7 +122,11 @@ pub fn items(state: &MenuState) -> Vec<Item> {
     ];
     usage
         .chain(rest)
-        .filter(|(command, ..)| *command != Command::Messenger || messenger.is_some())
+        .filter(|(command, ..)| match command {
+            Command::Messenger => messenger.is_some(),
+            Command::Hud => hud.is_some(),
+            _ => true,
+        })
         .map(|(command, label, checked)| Item {
             command,
             label,

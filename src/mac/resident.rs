@@ -44,7 +44,11 @@ const ART_WAIT_MS: u64 = 300;
 const FRAME_MS: u64 = 16;
 
 /// What the status menu was last built from: the five switches, then the usage lines.
-type MenuKey = ((bool, bool, bool, bool, bool), Option<bool>, String);
+type MenuKey = (
+    (bool, bool, bool, bool, bool),
+    (Option<bool>, Option<bool>),
+    String,
+);
 
 type Shared = crate::resident_request::Shared;
 
@@ -282,9 +286,10 @@ impl Ui {
         let tooltip = lines.tooltip("\n");
         let crate::tray_usage::Lines { codex, claude } = lines;
         let messenger = crate::forward::enabled();
+        let hud = crate::hud_service::enabled();
         let key = (
             (sound, visual, paused, context, idle),
-            messenger,
+            (messenger, hud),
             format!(
                 "{}\n{}",
                 codex.as_deref().unwrap_or(""),
@@ -297,7 +302,7 @@ impl Ui {
                     sound,
                     visual,
                     messenger,
-                    hud: None,
+                    hud,
                     paused,
                     context,
                     idle,
@@ -428,7 +433,9 @@ impl Ui {
                     Effect::ToggleMessenger => {
                         crate::forward::toggle();
                     }
-                    Effect::ToggleHud => {}
+                    Effect::ToggleHud => {
+                        crate::hud_service::toggle();
+                    }
                     Effect::OpenConfig => {
                         crate::resident_request::open_configuration(&self.config_path)
                     }

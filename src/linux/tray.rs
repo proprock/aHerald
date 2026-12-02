@@ -156,6 +156,7 @@ fn properties(id: i32, state: &TrayState) -> Props {
                 Command::Sound
                     | Command::Visual
                     | Command::Messenger
+                    | Command::Hud
                     | Command::Pause
                     | Command::ContextWarnings
                     | Command::IdleWarnings
@@ -310,7 +311,13 @@ impl Tray {
         }
     }
     /// The state of the HUD switch, or `None` when `[hud]` is off (the item is then hidden).
-    pub fn set_hud(&self, _hud: Option<bool>) {}
+    pub fn set_hud(&self, hud: Option<bool>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.menu.hud != hud {
+            state.menu.hud = hud;
+            state.revision = state.revision.wrapping_add(1);
+        }
+    }
     pub fn set_usage(
         &self,
         codex: Option<String>,
@@ -520,10 +527,7 @@ mod tests {
         let state = tray.state.lock().unwrap().clone();
         let h = tag(Command::Hud);
         assert_eq!(String::try_from(text(&state, h, "label")).unwrap(), "HUD");
-        assert_eq!(
-            i32::try_from(text(&state, h, "toggle-state")).unwrap(),
-            1
-        );
+        assert_eq!(i32::try_from(text(&state, h, "toggle-state")).unwrap(), 1);
         drop(state);
         tray.set_hud(None);
         assert_eq!(revision(), before.wrapping_add(2));

@@ -325,6 +325,7 @@ impl Ui {
                 },
             );
             tray.set_messenger(crate::forward::enabled());
+            tray.set_hud(crate::hud_service::enabled());
             tray
         });
         let Usage {
@@ -533,7 +534,12 @@ impl Ui {
                     tray.set_messenger(crate::forward::enabled());
                 }
             }
-            Effect::ToggleHud => {}
+            Effect::ToggleHud => {
+                crate::hud_service::toggle();
+                if let Some(tray) = &self.tray {
+                    tray.set_hud(crate::hud_service::enabled());
+                }
+            }
             Effect::SwitchesChanged => {
                 let guard = lock(&self.state)?;
                 if let Some(tray) = &self.tray {

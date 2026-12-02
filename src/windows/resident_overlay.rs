@@ -708,7 +708,9 @@ impl Ui {
                 Effect::ToggleMessenger => {
                     crate::forward::toggle();
                 }
-                Effect::ToggleHud => {}
+                Effect::ToggleHud => {
+                    crate::hud_service::toggle();
+                }
                 Effect::OpenConfig => {
                     crate::resident_request::open_configuration(&self.config_path)
                 }
@@ -833,7 +835,7 @@ unsafe fn tray_callback(w: &Window, hwnd: HWND, message: Deferred) {
                 sound: ui.config.sounds.enabled,
                 visual: ui.config.notifications.enabled,
                 messenger: crate::forward::enabled(),
-                hud: None,
+                hud: crate::hud_service::enabled(),
                 paused: ui.shared.lock().ok().is_some_and(|s| s.paused),
                 context: ui
                     .shared

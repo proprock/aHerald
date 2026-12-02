@@ -250,3 +250,14 @@ impl Port {
         Ok(())
     }
 }
+
+impl Drop for Port {
+    fn drop(&mut self) {
+        // Exclusive mode belongs to the terminal, not to this descriptor: it would outlive the
+        // close while anything else keeps the terminal open, and keep the port busy.
+        // SAFETY: an ioctl without arguments on the live, owned descriptor.
+        unsafe {
+            libc::ioctl(self.fd.as_raw_fd(), libc::TIOCNXCL as _);
+        }
+    }
+}

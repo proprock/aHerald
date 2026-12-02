@@ -10,6 +10,15 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Added
+- A **HUD** switch in the tray menu, after Messenger, when `[hud]` is on: off lets go of the serial
+  port and stops the HUD until switched on again or the next start (AH-333).
+
+### Fixed
+- On macOS and Linux, a serial port aHerald let go of could stay busy for other programs while
+  something else kept the terminal open: aHerald now clears its exclusive mode when it closes the
+  port (AH-333).
+
 ## [0.20.0] - 2026-12-02
 
 ### Added

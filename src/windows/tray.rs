@@ -18,6 +18,7 @@ pub const SOUND: usize = 201;
 pub const VISUAL: usize = 202;
 pub const PAUSE: usize = 203;
 pub const MESSENGER: usize = 211;
+pub const HUD: usize = 212;
 pub const CONFIG: usize = 204;
 pub const EXIT: usize = 205;
 
@@ -36,6 +37,7 @@ pub fn id(command: crate::tray_menu::Command) -> usize {
         C::Visual => VISUAL,
         C::Pause => PAUSE,
         C::Messenger => MESSENGER,
+        C::Hud => HUD,
         C::Config => CONFIG,
         C::Exit => EXIT,
     }

@@ -222,7 +222,8 @@ fn hud(context: &Context, head: &Head) -> Reply {
     let snapshot = match source() {
         HudView::Ready(snapshot) => snapshot,
         // A relay whose upstream went quiet: no answer, so the device marks its data stale.
-        HudView::Waiting | HudView::Off => return Reply::status(503),
+        HudView::Waiting => return Reply::status(503),
+        HudView::Off => return Reply::status(404),
     };
     if snapshot.rev == seen {
         return Reply::status(204);

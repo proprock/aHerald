@@ -244,7 +244,7 @@ pub fn apply(
             vec![Effect::SwitchesChanged, audio, Effect::Redraw]
         }
         C::Messenger => vec![Effect::ToggleMessenger],
-        C::Hud => vec![],
+        C::Hud => vec![Effect::ToggleHud],
         C::Config => vec![Effect::OpenConfig],
         // A replacement that cannot load its configuration would exit silently and leave no
         // resident: validate first and keep the running one.
