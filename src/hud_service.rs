@@ -79,7 +79,7 @@ impl Hub {
             waker,
             stop: AtomicBool::new(false),
         });
-        let worker = (settings.serial_port.is_some() && shared.waker.is_some()).then(|| {
+        let worker = shared.waker.is_some().then(|| {
             let shared = shared.clone();
             std::thread::spawn(move || work(&shared, settings))
         });
@@ -121,7 +121,15 @@ fn unix_now() -> i64 {
 /// The worker: opens the port when there is something to send, sends what changed, answers a
 /// hello, confirms an unchanged snapshot with a heartbeat, and drops the port on an error.
 fn work(shared: &Shared, settings: Settings) {
-    let (Some(path), Some(waker)) = (settings.serial_port.as_deref(), shared.waker.as_ref()) else {
+    let Some(waker) = shared.waker.as_ref() else {
+        return;
+    };
+    let Some(path) = settings.serial_port.as_deref() else {
+        // No serial link: only the names of new sessions, for `GET /v1/hud`.
+        while !shared.stop.load(Ordering::Acquire) {
+            resolve_names(shared, &settings);
+            waker.wait(None);
+        }
         return;
     };
     let mut port: Option<Port> = None;

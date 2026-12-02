@@ -59,18 +59,26 @@ pub struct Context {
 pub struct Reply {
     pub status: u16,
     pub body: String,
+    pub content_type: &'static str,
 }
+
+const TEXT: &str = "text/plain; charset=utf-8";
 
 impl Reply {
     fn status(status: u16) -> Self {
+        Self::text(status, String::new())
+    }
+    fn text(status: u16, body: String) -> Self {
         Self {
             status,
-            body: String::new(),
+            body,
+            content_type: TEXT,
         }
     }
     fn reason(&self) -> &'static str {
         match self.status {
             200 => "OK",
+            204 => "No Content",
             400 => "Bad Request",
             401 => "Unauthorized",
             404 => "Not Found",
@@ -175,6 +183,46 @@ fn route(head: &Head) -> Result<Agent, Reply> {
     agent.ok_or(Reply::status(400))
 }
 
+/// `GET /v1/hud?rev=N`: the desk HUD's snapshot, or no content when `N` is its revision. Only the
+/// HUD's own token opens it.
+fn hud(context: &Context, head: &Head) -> Reply {
+    let (Some(token), Some(source)) = (context.hud_token.as_deref(), context.hud.as_ref()) else {
+        return Reply::status(404);
+    };
+    if !authorized(head, token) {
+        return Reply::status(401);
+    }
+    if head.method != "GET" {
+        return Reply::status(405);
+    }
+    let query = head.target.split_once('?').map_or("", |(_, q)| q);
+    let mut seen = None;
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        match pair.split_once('=') {
+            Some(("rev", n)) if seen.is_none() => {
+                seen = Some(n.parse::<u64>().map_err(|_| ()));
+            }
+            _ => return Reply::status(400),
+        }
+    }
+    let seen = match seen {
+        None => 0,
+        Some(Ok(n)) => n,
+        Some(Err(())) => return Reply::status(400),
+    };
+    let Some(snapshot) = source() else {
+        return Reply::status(404);
+    };
+    if snapshot.rev == seen {
+        return Reply::status(204);
+    }
+    Reply {
+        status: 200,
+        body: snapshot.encode(),
+        content_type: "application/json",
+    }
+}
+
 fn authorized(head: &Head, token: &str) -> bool {
     head.authorization
         .as_deref()
@@ -221,10 +269,7 @@ pub fn process(context: &Context, agent: Agent, body: &[u8]) -> Reply {
     event.tty = None;
     let reply = agent.hook_reply(&event).unwrap_or_default().to_owned();
     match (context.deliver)(Request::Event { event }) {
-        Response::Accepted => Reply {
-            status: 200,
-            body: reply,
-        },
+        Response::Accepted => Reply::text(200, reply),
         _ => Reply::status(503),
     }
 }
@@ -233,13 +278,14 @@ pub fn process(context: &Context, agent: Agent, body: &[u8]) -> Reply {
 fn serve_connection(context: &Context, mut stream: TcpStream) {
     let deadline = Instant::now() + REQUEST_DEADLINE;
     let reply = read_and_process(context, &mut stream, deadline);
-    if reply.status != 200 {
+    if !matches!(reply.status, 200 | 204) {
         log(Record::RemoteRejected(reject_code(reply.status)));
     }
     let text = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         reply.status,
         reply.reason(),
+        reply.content_type,
         reply.body.len(),
         reply.body
     );
@@ -281,16 +327,20 @@ fn read_and_process(context: &Context, stream: &mut TcpStream, deadline: Instant
         Ok(head) => head,
         Err(reply) => return reply,
     };
+    let path = head
+        .target
+        .split_once('?')
+        .map_or(head.target.as_str(), |(p, _)| p);
+    if path == "/v1/hud" {
+        return hud(context, &head);
+    }
     // Before anything else is said about the route or the body: no token, no answer.
     if !authorized(&head, &context.token) {
         return Reply::status(401);
     }
     // `aherald-ping --self-test`: proves the address and the token without making a card.
     if head.target == "/v1/ping" {
-        return Reply {
-            status: 200,
-            body: "aherald".into(),
-        };
+        return Reply::text(200, "aherald".into());
     }
     let agent = match route(&head) {
         Ok(agent) => agent,
@@ -341,12 +391,21 @@ pub fn start_if_enabled(
             return None;
         }
     };
+    // A HUD token that cannot be had leaves only the HUD route closed.
+    let hud_token = if config.hud.enabled {
+        load_or_create_hud_token(directory).ok()
+    } else {
+        None
+    };
+    let hud: Option<HudSource> = hud_token
+        .is_some()
+        .then(|| Arc::new(crate::hud_service::snapshot) as HudSource);
     let context = Arc::new(Context {
         config: config.clone(),
         token,
         deliver,
-        hud_token: None,
-        hud: None,
+        hud_token,
+        hud,
     });
     Some(Remote::start(bind, context))
 }
@@ -363,6 +422,10 @@ pub fn info(config: &Config, config_path: &std::path::Path) -> Result<String, St
         "AHERALD_ENDPOINT=http://{}\nAHERALD_TOKEN={token}\n",
         config.remote.bind
     );
+    if config.hud.enabled {
+        let hud = load_or_create_hud_token(directory)?;
+        text.push_str(&format!("AHERALD_HUD_TOKEN={hud}\n"));
+    }
     text.push_str(
         "# In the guest, use the address that reaches this machine instead of the host above.\n",
     );
@@ -505,47 +568,53 @@ pub fn generate_token() -> Result<String, String> {
 }
 
 /// The desk HUD's token in `directory/hud-token`, created like the remote token.
-pub fn load_or_create_hud_token(_directory: &std::path::Path) -> Result<String, String> {
-    Err("not implemented".into())
+pub fn load_or_create_hud_token(directory: &std::path::Path) -> Result<String, String> {
+    load_or_create(directory, "hud-token", "HUD")
 }
 
 /// The token in `directory/remote-token`, created (readable by this user only) when absent.
 pub fn load_or_create_token(directory: &std::path::Path) -> Result<String, String> {
-    let path = directory.join("remote-token");
+    load_or_create(directory, "remote-token", "remote")
+}
+
+fn load_or_create(directory: &std::path::Path, file: &str, what: &str) -> Result<String, String> {
+    let path = directory.join(file);
     if let Ok(text) = std::fs::read_to_string(&path) {
         let token = text.trim();
         if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(token.to_owned());
         }
-        return Err("the remote token file is damaged; delete it to create a new one".into());
+        return Err(format!(
+            "the {what} token file is damaged; delete it to create a new one"
+        ));
     }
     let token = generate_token()?;
-    write_private(&path, &token)?;
+    write_private(&path, &token, what)?;
     Ok(token)
 }
 
 #[cfg(unix)]
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+fn write_private(path: &std::path::Path, text: &str, what: &str) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)
-        .map_err(|e| format!("cannot create the remote token file: {e}"))?;
+        .map_err(|e| format!("cannot create the {what} token file: {e}"))?;
     file.write_all(text.as_bytes())
-        .map_err(|e| format!("cannot write the remote token file: {e}"))
+        .map_err(|e| format!("cannot write the {what} token file: {e}"))
 }
 
 #[cfg(windows)]
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+fn write_private(path: &std::path::Path, text: &str, what: &str) -> Result<(), String> {
     // The file sits beside the portable configuration, which only this user can reach.
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .and_then(|mut file| file.write_all(text.as_bytes()))
-        .map_err(|e| format!("cannot create the remote token file: {e}"))
+        .map_err(|e| format!("cannot create the {what} token file: {e}"))
 }
 
 #[cfg(test)]
