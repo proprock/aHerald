@@ -401,7 +401,8 @@ bind = "127.0.0.1:47821"
 # Needs resident mode. See docs/configuration.md and docs/hud-protocol.md.
 enabled = false
 # The device's serial port: COM5 on Windows, /dev/ttyACM0 or /dev/ttyUSB0 on Linux,
-# /dev/cu.usbserial-1110 on macOS. Without it there is no serial link.
+# /dev/cu.usbserial-1110 on macOS. Without it there is no serial link. A port that does not exist
+# (the cable is out) is not an error: the device can poll over Wi-Fi meanwhile.
 # serial_port = "/dev/ttyACM0"
 # Label each session with its folder name; default false.
 include_folder = false

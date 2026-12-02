@@ -19,6 +19,9 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   (AH-334).
 
 ### Fixed
+- The HUD's serial port is optional: when it does not exist, for example while the device runs on
+  Wi-Fi with the cable out, aHerald no longer shows a "cannot open the serial port" card at start or
+  after Apply. A port that exists but cannot be opened is still reported once (AH-340).
 - On macOS and Linux, a serial port aHerald let go of could stay busy for other programs while
   something else kept the terminal open: aHerald now clears its exclusive mode when it closes the
   port (AH-333).

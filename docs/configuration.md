@@ -361,10 +361,13 @@ include_session_name = false
   auto-reset, such as the reTerminal Sticky, still restarts once when the port opens; its hello after
   boot brings the snapshot back about two seconds later. aHerald opens it when there is something to send and writes only when the snapshot
   changes, when the device says hello, and as a heartbeat every 20 seconds. Hooks never wait for it.
-- A port that cannot be opened is shown once as a card. After the device was there, a missing port
-  is taken as unplugged and tried again at the next change, without a card. So after the cable comes
-  back, the device updates with the next agent event, not at once: an idle resident does not wake up
-  to look for it. Meanwhile the device shows its last view as stale.
+- The port is optional: a port that does not exist is taken as a device not plugged in (for example
+  one that runs on Wi-Fi) and tried again at the next change, without a card, also at start and after
+  **Apply** (AH-340). A port that exists but cannot be opened (held by another program, no permission,
+  not a serial device) is shown once as a card, unless the device was already there in this run. So
+  after the cable comes back, the device updates with the next agent event, not at once: an idle
+  resident does not wake up to look for it. Meanwhile the device shows its last view as stale. A
+  mistyped `serial_port` looks like an unplugged device and raises no card either.
 - The device can only read: nothing it sends answers an agent or dismisses a card.
 - **Tray switch (AH-333):** with `[hud]` on, the tray menu has a **HUD** item right after Messenger
   (Windows, macOS and Linux). Off lets go of the serial port, sends nothing, and `GET /v1/hud` answers

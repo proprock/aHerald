@@ -207,7 +207,7 @@ fn work(shared: &Shared, settings: Settings) {
     let mut port: Option<Port> = None;
     let mut last_try: Option<Instant> = None;
     let mut reported: Option<String> = None;
-    // Once the device was there, a port that is gone is a device unplugged, not a mistake.
+    // Once the device was there, any port that fails is a device unplugged, not a mistake.
     let mut opened_once = false;
     let mut sent: Option<u64> = None;
     let mut last_send = Instant::now();
@@ -241,7 +241,9 @@ fn work(shared: &Shared, settings: Settings) {
                     (sent, hello, lines) = (None, false, Lines::default());
                 }
                 Err(error) => {
-                    if !opened_once {
+                    // The port is a fallback beside Wi-Fi (AH-340): one that does not exist is a
+                    // device not plugged in. One that exists but fails is a mistake to fix.
+                    if !opened_once && error.kind() != std::io::ErrorKind::NotFound {
                         let text = format!("HUD: cannot open the serial port {path} ({error})");
                         crate::notice::report_changed_with(
                             &settings.notice,
@@ -467,6 +469,41 @@ mod tests {
             (name == "HUD_UP").then(|| "a".repeat(64))
         });
         assert!(matches!(upstream, Ok(Some(_))));
+    }
+
+    /// AH-340 on every OS (the pseudo-terminal tests in `tests/hud_serial.rs` are Unix only): a
+    /// serial port that does not exist is a device not plugged in, and raises no notice.
+    #[test]
+    fn an_absent_serial_port_raises_no_notice() {
+        let absent = if cfg!(windows) {
+            r"\\.\aherald-hud-absent-port".to_owned()
+        } else {
+            std::env::temp_dir()
+                .join(format!("aherald-hud-absent-{}", std::process::id()))
+                .join("port")
+                .to_string_lossy()
+                .into_owned()
+        };
+        let notices = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = notices.clone();
+        let hub = Hub::start(Settings {
+            serial_port: Some(absent),
+            labels: Labels::default(),
+            heartbeat: HEARTBEAT,
+            retry: Duration::from_millis(20),
+            names: Box::new(|_, _| None),
+            notice: Box::new(move |text| lock(&seen).push(text.to_owned())),
+            upstream: None,
+        });
+        let mut event = Event::demo("turn_complete").expect("a demo event");
+        event.activity = true;
+        for i in 0..5 {
+            event.session_id = Some(format!("s{i}"));
+            hub.observe(&event);
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        drop(hub);
+        assert!(lock(&notices).is_empty(), "{:?}", lock(&notices));
     }
 
     #[test]
