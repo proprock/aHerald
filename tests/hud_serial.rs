@@ -207,12 +207,10 @@ fn an_unchanged_snapshot_is_confirmed_by_a_heartbeat() {
     assert!(beat.get("hb").and_then(|v| v.as_i64()).is_some(), "{beat}");
 }
 
-#[test]
-fn a_port_that_cannot_be_opened_is_reported_once_and_never_blocks() {
-    let (settings, notices) = settings(
-        Some("/nonexistent/aherald-hud-test".into()),
-        Duration::from_secs(60),
-    );
+/// Sends 20 changes to a hub whose port does not open, checks that none of them blocked, and
+/// returns the notices it showed once the worker had time for every retry.
+fn notices_for_a_port_that_does_not_open(path: &str) -> (Hub, Vec<String>) {
+    let (settings, notices) = settings(Some(path.into()), Duration::from_secs(60));
     let hub = Hub::start(settings);
     let started = Instant::now();
     for i in 0..20 {
@@ -220,14 +218,34 @@ fn a_port_that_cannot_be_opened_is_reported_once_and_never_blocks() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(started.elapsed() < Duration::from_secs(2));
-    let deadline = Instant::now() + WAIT;
-    while notices.lock().unwrap().is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let notices = notices.lock().unwrap().clone();
+    // Each change after the retry delay is one more attempt; give the last one time to report.
+    hub.observe(&activity("last"));
+    std::thread::sleep(Duration::from_millis(300));
+    let seen = notices.lock().unwrap().clone();
+    assert_eq!(hub.snapshot().unwrap().sessions.len(), 21);
+    (hub, seen)
+}
+
+/// AH-340: the serial port is a fallback beside Wi-Fi, so a device that is not plugged in (its
+/// port does not exist) is not a problem to report.
+#[test]
+fn an_absent_port_is_not_reported_and_never_blocks() {
+    let (_hub, notices) = notices_for_a_port_that_does_not_open("/nonexistent/aherald-hud-test");
+    assert!(notices.is_empty(), "{notices:?}");
+}
+
+/// A port that exists but cannot be used (here a plain file, which is no terminal) is a mistake to
+/// fix, reported once.
+#[test]
+fn a_port_that_exists_but_cannot_be_opened_is_reported_once() {
+    let dir = std::env::temp_dir().join(format!("aherald-hud-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("not-a-port");
+    std::fs::write(&path, b"").unwrap();
+    let (_hub, notices) = notices_for_a_port_that_does_not_open(path.to_str().unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("HUD"), "{}", notices[0]);
-    assert_eq!(hub.snapshot().unwrap().sessions.len(), 20);
 }
 
 #[test]
