@@ -3,6 +3,14 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-323 — Research a desk HUD on the reTerminal Sticky.**
+  Studied Seeed's official MIT `OSHW-reTerminal-Sticky` components, the "token on the device" idea
+  and the VPN + RDP case. The owner chose Seeed's components as the base, a separate C++ firmware
+  repository, and USB plus Wi-Fi polling of aHerald. Deliverables:
+  `docs/notes/hud-sticky-research.md`, the draft `docs/notes/hud-protocol-v1.md`, and Milestone 16 (AH-324 to AH-331) in `TODO.md`.
+  - 2026-12-02, documentation only; no builds or tests were run (`AGENTS.md`). Sources are pinned by
+    commit in the note.
+
 - [x] **AH-322 — Include session names in messenger forwarding.**
   A webhook or command sink can opt in with `include_session_name = true` and use
   `{session_name}` in its template. A named message starts with `Harness (folder): Session`,
