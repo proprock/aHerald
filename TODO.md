@@ -985,3 +985,15 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: host tests render the AH-334 fixtures; checked by hand on the Sticky.
 
+- [ ] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
+  Depends on AH-325. The HUD's only per-OS code is opening the serial port (termios in
+  `src/unix/serial.rs`, Win32 in `src/windows/`), because the standard library has no serial API.
+  - Compare `serialport` with the current code: what it replaces (open, 8N1, DTR/RTS low, exclusive
+    access, wake-up on read), license, MSRV, binary size, and its Linux `libudev` default (off).
+  - Keep the behaviour the tests pin: a port held by another program is refused as busy, a released
+    port is free at once, and an unplugged device is reported without blocking hooks.
+  - Ask the owner with the comparison before switching; the dependency is justified in the pull request.
+
+  Acceptance: the comparison is recorded in `docs/notes/`; if the owner agrees, the port code is
+  replaced, `tests/hud_serial.rs` passes unchanged and Windows and macOS pass in CI.
+
