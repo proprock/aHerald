@@ -870,3 +870,32 @@ fn the_example_configuration_equals_the_built_in_defaults() {
         "an absent file and an empty file must configure the same program"
     );
 }
+
+#[test]
+fn the_hud_is_off_by_default_with_no_port_and_no_labels() {
+    let hud = Config::parse("", &PathBuf::from(".")).unwrap().hud;
+    assert!(!hud.enabled);
+    assert_eq!(hud.serial_port, None);
+    assert!(!hud.include_folder);
+    assert!(!hud.include_session_name);
+}
+
+#[test]
+fn the_hud_settings_are_read() {
+    let text = "[hud]\nenabled = true\nserial_port = \"/dev/ttyACM0\"\ninclude_folder = true\ninclude_session_name = true\n";
+    let hud = Config::parse(text, &PathBuf::from(".")).unwrap().hud;
+    assert!(hud.enabled);
+    assert_eq!(hud.serial_port.as_deref(), Some("/dev/ttyACM0"));
+    assert!(hud.include_folder && hud.include_session_name);
+}
+
+#[rstest]
+#[case::empty("[hud]\nserial_port = \"\"\n")]
+#[case::control("[hud]\nserial_port = \"COM3\\u0007\"\n")]
+fn an_unusable_hud_serial_port_is_refused(#[case] text: &str) {
+    let error = Config::parse(text, &PathBuf::from(".")).unwrap_err();
+    assert!(
+        error.starts_with("invalid configuration: hud.serial_port"),
+        "{error}"
+    );
+}

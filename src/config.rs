@@ -24,6 +24,21 @@ pub struct Config {
     pub claude: Claude,
     pub forward: Forward,
     pub remote: Remote,
+    pub hud: Hud,
+}
+
+/// `[hud]`: the desk HUD device (`docs/hud-protocol.md`). Off by default.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hud {
+    pub enabled: bool,
+    /// The device's serial port: `COM5` on Windows, `/dev/ttyACM0` or `/dev/cu.usbserial-1110`
+    /// elsewhere. No port, no serial link.
+    pub serial_port: Option<String>,
+    /// Whether a session may be labelled with its folder name.
+    pub include_folder: bool,
+    /// Whether a session may be labelled with its known session name.
+    pub include_session_name: bool,
 }
 
 /// `[remote]`: the listener that takes hook events from agents in containers and virtual
@@ -257,6 +272,7 @@ impl Default for Config {
             events: Events::default(),
             forward: Forward::default(),
             remote: Remote::default(),
+            hud: Hud::default(),
         }
     }
 }

@@ -28,6 +28,7 @@ pub mod hook_setup;
 mod host_name;
 mod http_common;
 pub mod hud;
+pub mod hud_link;
 pub mod ipc;
 pub mod notice;
 pub mod notification;
