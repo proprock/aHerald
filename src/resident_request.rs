@@ -20,6 +20,9 @@ pub trait Controls {
     fn forward(&mut self, event: &crate::events::Event) {
         crate::forward::submit(event);
     }
+    /// Called for each valid agent event, activity included, for the desk HUD. It must return at
+    /// once; the default hands it to the resident's HUD (`crate::hud_service`).
+    fn hud(&mut self, _event: &crate::events::Event) {}
 }
 
 /// The state every resident shares between its event loop and its IPC listener; `ext` carries what
@@ -723,10 +726,14 @@ mod tests {
         sounds: bool,
         visuals: bool,
         forwarded: Vec<Event>,
+        hud: Vec<Event>,
     }
     impl Controls for State {
         fn forward(&mut self, event: &Event) {
             self.forwarded.push(event.clone());
+        }
+        fn hud(&mut self, event: &Event) {
+            self.hud.push(event.clone());
         }
         fn warnings(&mut self) -> &mut crate::session_warnings::Warnings {
             &mut self.warnings
@@ -755,6 +762,7 @@ mod tests {
             sounds: false,
             visuals: true,
             forwarded: Vec::new(),
+            hud: Vec::new(),
         }
     }
     fn event(kind: &str) -> Event {
@@ -769,6 +777,54 @@ mod tests {
         event.source = Source::ClaudeHook;
         event.session_id = Some(session.into());
         event
+    }
+
+    #[test]
+    fn activity_waits_and_turn_ends_reach_the_hud_even_when_their_card_is_off() {
+        let mut state = state(8);
+        let mut settings = Config::default();
+        settings.events[crate::events::Kind::TurnComplete].enabled = false;
+        let mut activity = hook("turn_complete", "s1");
+        activity.activity = true;
+        for event in [
+            activity,
+            hook("permission_required", "s1"),
+            hook("turn_complete", "s1"),
+        ] {
+            send(&mut state, &settings, event);
+        }
+        let kinds: Vec<_> = state.hud.iter().map(|e| (e.kind, e.activity)).collect();
+        use crate::events::Kind::*;
+        assert_eq!(
+            kinds,
+            [
+                (TurnComplete, true),
+                (PermissionRequired, false),
+                (TurnComplete, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn codex_progress_reaches_the_hud_as_activity() {
+        let mut state = state(8);
+        let request = Request::CodexProgress {
+            session_id: "c1".into(),
+            turn_id: Some("t1".into()),
+            agent_id: None,
+        };
+        respond(request, &mut state, &Config::default(), 7);
+        assert_eq!(state.hud.len(), 1);
+        assert!(state.hud[0].activity);
+    }
+
+    #[test]
+    fn an_invalid_event_does_not_reach_the_hud() {
+        let mut state = state(8);
+        let mut bad = hook("turn_complete", "s1");
+        bad.session_id = Some("\u{7}".into());
+        send(&mut state, &Config::default(), bad);
+        assert!(state.hud.is_empty());
     }
 
     #[test]
