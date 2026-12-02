@@ -1,0 +1,307 @@
+//! The desk HUD model (AH-324): session states, labels, quota, revision and the size cap of the
+//! snapshot a device reads.
+use aherald::{
+    agent::Agent,
+    events::{Event, Kind, Source},
+    hud::{Labels, MAX_BYTES, MAX_SESSIONS, Model, Quota, Snapshot, State, Window},
+    usage::{Bucket, Window as UsageWindow},
+};
+
+const T0: i64 = 1_764_672_000;
+
+fn event(kind: Kind, source: Source, session: &str) -> Event {
+    let mut e = Event::demo(kind.name()).unwrap();
+    e.source = source;
+    e.session_id = Some(session.into());
+    e
+}
+
+fn claude(kind: Kind, session: &str) -> Event {
+    event(kind, Source::ClaudeHook, session)
+}
+
+fn activity(session: &str) -> Event {
+    let mut e = claude(Kind::TurnComplete, session);
+    e.activity = true;
+    e
+}
+
+fn ended(session: &str) -> Event {
+    let mut e = claude(Kind::TurnComplete, session);
+    e.ended = true;
+    e
+}
+
+fn states(snapshot: &Snapshot) -> Vec<State> {
+    snapshot.sessions.iter().map(|s| s.state).collect()
+}
+
+#[test]
+fn activity_makes_a_session_working_since_that_moment() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("s1"), T0);
+    let snap = model.snapshot(T0 + 5);
+    assert_eq!(states(&snap), [State::Working]);
+    assert_eq!(snap.sessions[0].since, T0);
+    assert_eq!(snap.sessions[0].harness, "claude");
+}
+
+#[test]
+fn permission_and_input_waits_read_needs_you() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::PermissionRequired, "s1"), T0);
+    model.observe(&event(Kind::InputRequired, Source::CodexHook, "s2"), T0);
+    let snap = model.snapshot(T0);
+    assert_eq!(states(&snap), [State::NeedsYou, State::NeedsYou]);
+}
+
+#[test]
+fn a_turn_end_is_done_and_reads_idle_after_ten_minutes() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("s1"), T0);
+    model.observe(&claude(Kind::TurnComplete, "s1"), T0 + 10);
+    assert_eq!(states(&model.snapshot(T0 + 10 + 599)), [State::Done]);
+    let later = model.snapshot(T0 + 10 + 600);
+    assert_eq!(states(&later), [State::Idle]);
+    assert_eq!(later.sessions[0].since, T0 + 10 + 600);
+}
+
+#[test]
+fn an_error_or_interrupt_ends_the_turn_as_done() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::Error, "s1"), T0);
+    model.observe(&claude(Kind::Interrupted, "s2"), T0);
+    assert_eq!(states(&model.snapshot(T0)), [State::Done, State::Done]);
+}
+
+#[test]
+fn a_session_end_removes_the_session() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("s1"), T0);
+    model.observe(&ended("s1"), T0 + 1);
+    assert!(model.snapshot(T0 + 1).sessions.is_empty());
+}
+
+#[test]
+fn warnings_neither_create_nor_change_a_session() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::ContextWarning, "new"), T0);
+    model.observe(&activity("s1"), T0);
+    model.observe(&claude(Kind::IdleWarning, "s1"), T0 + 1);
+    assert_eq!(states(&model.snapshot(T0 + 1)), [State::Working]);
+}
+
+#[test]
+fn internal_sources_and_events_without_a_session_are_ignored() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&event(Kind::TurnComplete, Source::Demo, "d"), T0);
+    model.observe(&Event::notice("broken"), T0);
+    let mut no_session = claude(Kind::TurnComplete, "x");
+    no_session.session_id = None;
+    model.observe(&no_session, T0);
+    assert!(model.snapshot(T0).sessions.is_empty());
+}
+
+#[test]
+fn harnesses_are_named_by_key_and_unknown_ones_are_other() {
+    let mut model = Model::new(Labels::default());
+    model.observe(
+        &event(Kind::TurnComplete, Source::External("goose".into()), "g"),
+        T0,
+    );
+    model.observe(
+        &event(Kind::TurnComplete, Source::External("my-tool".into()), "m"),
+        T0 + 1,
+    );
+    let snap = model.snapshot(T0 + 1);
+    let mut harnesses: Vec<_> = snap.sessions.iter().map(|s| s.harness.as_str()).collect();
+    harnesses.sort();
+    assert_eq!(harnesses, ["goose", "other"]);
+}
+
+#[test]
+fn sessions_are_ordered_by_urgency_then_newest_first() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::TurnComplete, "done"), T0);
+    model.observe(&activity("old-work"), T0 + 1);
+    model.observe(&activity("new-work"), T0 + 2);
+    model.observe(&claude(Kind::PermissionRequired, "wait"), T0 + 3);
+    let snap = model.snapshot(T0 + 4);
+    assert_eq!(
+        states(&snap),
+        [State::NeedsYou, State::Working, State::Working, State::Done]
+    );
+    assert_eq!(snap.sessions[1].since, T0 + 2);
+}
+
+#[test]
+fn session_ids_are_short_hashes_stable_per_session() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("secret-session-id"), T0);
+    model.observe(&activity("another"), T0 + 1);
+    let first = model.snapshot(T0 + 1);
+    for s in &first.sessions {
+        assert_eq!(s.id.len(), 8);
+        assert!(s.id.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!first.encode().contains("secret-session-id"));
+    }
+    assert_ne!(first.sessions[0].id, first.sessions[1].id);
+    model.observe(&claude(Kind::TurnComplete, "secret-session-id"), T0 + 2);
+    let second = model.snapshot(T0 + 2);
+    let ids = |s: &Snapshot| {
+        let mut v: Vec<_> = s.sessions.iter().map(|x| x.id.clone()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(ids(&first), ids(&second));
+}
+
+#[test]
+fn labels_are_absent_without_their_opt_ins() {
+    let mut model = Model::new(Labels::default());
+    let mut e = activity("s1");
+    e.folder = Some("project".into());
+    model.observe(&e, T0);
+    model.set_name("claude", "s1", Some("Fix the build"));
+    let snap = model.snapshot(T0);
+    assert_eq!(snap.sessions[0].label, None);
+}
+
+#[test]
+fn the_folder_is_the_label_with_its_opt_in() {
+    let mut model = Model::new(Labels {
+        folder: true,
+        session_name: false,
+    });
+    let mut e = activity("s1");
+    e.folder = Some("project".into());
+    model.observe(&e, T0);
+    model.set_name("claude", "s1", Some("Fix the build"));
+    assert_eq!(
+        model.snapshot(T0).sessions[0].label.as_deref(),
+        Some("project")
+    );
+}
+
+#[test]
+fn a_session_name_is_the_label_with_its_opt_in_cleaned_and_cut() {
+    let mut model = Model::new(Labels {
+        folder: true,
+        session_name: true,
+    });
+    let mut e = activity("s1");
+    e.folder = Some("project".into());
+    model.observe(&e, T0);
+    let long = format!("Fix\u{202e} the\nbuild {}", "x".repeat(60));
+    model.set_name("claude", "s1", Some(&long));
+    let label = model.snapshot(T0).sessions[0].label.clone().unwrap();
+    assert!(label.starts_with("Fix the build "));
+    assert_eq!(label.chars().count(), 40);
+}
+
+#[test]
+fn quota_comes_from_the_usage_bucket_and_unknown_windows_are_absent() {
+    let mut model = Model::new(Labels::default());
+    let bucket = Bucket {
+        primary: Some(UsageWindow {
+            used_percent: Some(23.6),
+            window_duration_mins: Some(300),
+            resets_at: Some(T0 + 3600),
+        }),
+        secondary: Some(UsageWindow {
+            used_percent: None,
+            window_duration_mins: Some(10_080),
+            resets_at: Some(T0 + 86_400),
+        }),
+        ..Bucket::default()
+    };
+    model.set_quota(Agent::Claude, Some(&bucket));
+    let snap = model.snapshot(T0);
+    assert_eq!(
+        snap.usage.get("claude"),
+        Some(&Quota {
+            five_hour: Some(Window {
+                used: 24,
+                resets: Some(T0 + 3600)
+            }),
+            seven_day: None,
+        })
+    );
+    assert!(!snap.usage.contains_key("codex"));
+}
+
+#[test]
+fn clearing_an_agents_quota_removes_it() {
+    let mut model = Model::new(Labels::default());
+    let bucket = Bucket {
+        primary: Some(UsageWindow {
+            used_percent: Some(5.0),
+            window_duration_mins: Some(300),
+            resets_at: None,
+        }),
+        ..Bucket::default()
+    };
+    model.set_quota(Agent::Codex, Some(&bucket));
+    model.set_quota(Agent::Codex, None);
+    assert!(model.snapshot(T0).usage.is_empty());
+}
+
+#[test]
+fn the_revision_starts_at_one_and_changes_only_with_the_content() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("s1"), T0);
+    let first = model.snapshot(T0);
+    assert_eq!(first.rev, 1);
+    assert_eq!(model.snapshot(T0 + 30).rev, 1);
+    model.observe(&claude(Kind::PermissionRequired, "s1"), T0 + 31);
+    assert_eq!(model.snapshot(T0 + 31).rev, 2);
+}
+
+#[test]
+fn the_snapshot_stays_within_its_byte_cap_and_counts_what_it_dropped() {
+    let mut model = Model::new(Labels {
+        folder: true,
+        session_name: false,
+    });
+    for i in 0..MAX_SESSIONS {
+        let mut e = activity(&format!("s{i}"));
+        e.folder = Some("f".repeat(40));
+        model.observe(&e, T0 + i as i64);
+    }
+    let snap = model.snapshot(T0 + 100);
+    assert!(snap.encode().len() <= MAX_BYTES);
+    assert!(snap.more > 0);
+    assert_eq!(snap.sessions.len() + snap.more, MAX_SESSIONS);
+    // The newest sessions are the ones kept.
+    assert_eq!(snap.sessions[0].since, T0 + MAX_SESSIONS as i64 - 1);
+}
+
+#[test]
+fn the_oldest_session_is_forgotten_past_the_session_limit() {
+    let mut model = Model::new(Labels::default());
+    for i in 0..=MAX_SESSIONS {
+        model.observe(&claude(Kind::TurnComplete, &format!("s{i}")), T0 + i as i64);
+    }
+    let snap = model.snapshot(T0 + 100);
+    assert_eq!(snap.sessions.len() + snap.more, MAX_SESSIONS);
+    assert!(snap.sessions.iter().all(|s| s.since > T0));
+}
+
+#[test]
+fn every_protocol_fixture_round_trips() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hud");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let snapshot: Snapshot = serde_json::from_str(&text).unwrap();
+        assert!(snapshot.encode().len() <= MAX_BYTES, "{}", path.display());
+        let again: Snapshot = serde_json::from_str(&snapshot.encode()).unwrap();
+        assert_eq!(snapshot, again, "{}", path.display());
+        seen += 1;
+    }
+    assert!(seen >= 3, "fixtures missing in {}", dir.display());
+}

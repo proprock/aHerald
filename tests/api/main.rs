@@ -16,6 +16,7 @@ mod codex_context;
 mod codex_lifecycle;
 mod config_preview;
 mod demo;
+mod hud;
 mod installer_bridges;
 mod ipc;
 mod perf_artwork;
