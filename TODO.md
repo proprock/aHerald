@@ -949,6 +949,16 @@ AH-327, AH-328 and AH-329 when convenient.
   - After the cable comes back, the resident reopens the port only at the next agent event. The owner
     decided on 2026-12-02 to keep that (unplugging is rare and recovery on the next event works); it
     is documented in `docs/configuration.md`. Still to check on Linux: latency.
+  - macOS 26.6 on a Mac mini (Apple Silicon), aHerald 0.20.0, aHerald-hud master after AH-338
+    (2026-12-02): the CH343 enumerates as `USB Single Serial`, `/dev/cu.usbmodem<serial>`, with the
+    built-in driver, no vendor driver. USB works end to end with real Claude Code and Codex hooks
+    (cards and the NEEDS YOU page). Provisioning over the cable succeeded; on battery the device polls
+    `GET /v1/hud` every 60 s, as specified.
+  - Provisioning trap: with agent hooks installed, `aherald --quit` is undone by the next hook, which
+    starts the resident again and it reopens the serial port before `--hud-provision` gets there
+    ("the serial port ... is in use"). Turning HUD off in the tray menu releases the port while the
+    resident keeps running, and provisioning then works. Decide whether `--hud-provision` should
+    ask the resident to release the port itself, or document the tray switch as the way.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain
@@ -964,3 +974,27 @@ AH-327, AH-328 and AH-329 when convenient.
   - This is an outward submission to Seeed: ask the owner before opening the pull request.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
+
+- [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
+  Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
+  - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.
+    `--install-hooks claude --apply` run through the symlink writes the symlink path as `command`.
+    `--uninstall-hooks claude --apply` run through the bundle path leaves those entries, and
+    `--install-hooks claude --apply` through the bundle path then adds a second aHerald entry for each
+    of the 9 events, so every Claude event runs aHerald twice. Uninstalling through the symlink
+    removed the stale entries. Codex `hooks.json` did not end up with duplicates in the same run;
+    find out why the two harnesses differ.
+  - Each `--apply` overwrites the single `*.aherald-backup`, so after two applies the backup no longer
+    holds the file as it was before aHerald touched it.
+  - Started through a symlink (`/opt/homebrew/bin/aherald`), the program does not recognize the app
+    bundle and runs in portable mode: it created `config.toml` and the setup receipt beside the
+    symlink, so `--hud-provision` read a default configuration and asked for `[hud] serial_port`
+    although the bundle's configuration had it. Resolve the executable path before deciding the mode.
+  - Decide how setup recognizes its own entries (for example the canonical executable path, the
+    receipt, or the `--hook` arguments) and whether the backup keeps the first original. Both touch
+    the setup contract in `AGENTS.md`; ask the owner if the choice changes it.
+
+  Acceptance: a test that installs through one path and then installs or uninstalls through another
+  path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
+  for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
+  the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
