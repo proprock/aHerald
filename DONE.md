@@ -3,6 +3,52 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-341 — The HUD status bar keeps `USB` after the cable is unplugged (aHerald-hud).**
+  Found by AH-340's hardware check. The last data had come over USB, then the cable was pulled. Wi-Fi
+  polls answered `204` (host `rev` unchanged) left `USB` on the status bar until the host changed
+  something. aHerald-hud pull request #5 (`fix/AH-341-wifi-status`).
+  - Cause: `model_confirm`, which handles `204`, refreshed freshness but never recorded the link.
+  - The link choice moved from `app/model.cpp` (device only) into `hud::Links` in `main/core/links.*`,
+    which is built and tested on the host, without a change in behaviour. A `204` that is taken now
+    records its link. A `204` while USB is fresh is still ignored. The README says the status bar
+    shows the link the data last came over.
+  - 2026-12-02 **ran locally** (macOS 26.6): `make -C test/host test` passed 37 tests and 236 checks.
+    `a_wifi_confirmation_after_usb_went_stale_shows_wifi` failed on red (`902abc3`) and passes on
+    green (`2b5bec9`). `idf.py build` (ESP-IDF v5.4.2) had no warnings.
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky on battery, macOS 26.6 host): after
+    unplugging, the host `rev` stayed at 12, and the first Wi-Fi poll (22:32:27, answered `204`)
+    turned the status bar to `WI-FI`. Before the fix, two such polls left it on `USB` for more than
+    two minutes. A `STALE 1m` shown before the switch is AH-342.
+
+- [x] **AH-340 — The serial port is an optional fallback when the HUD also polls over Wi-Fi.**
+  With the Sticky on Wi-Fi and the cable out, start and **Apply** showed "HUD: cannot open the serial
+  port … (No such file or directory)". The owner decided on 2026-12-02 that the port is a backup path.
+  Pull request #207 (`fix/AH-340-optional-serial-port`).
+  - The hub's worker raises no card for a port that does not exist (`ErrorKind::NotFound`: ENOENT on
+    Unix, ERROR_FILE_NOT_FOUND on Windows). It retries it at the next change, also at start and after
+    Apply. A port that exists but cannot be opened is still reported once. A mistyped `serial_port`
+    now looks like an unplugged device; `docs/configuration.md` says so.
+  - Tests: red `6ce80a9`, green `cd2da2e`. `scripts/kaboost_audit_tdd.py` confirmed that
+    `an_absent_port_is_not_reported_and_never_blocks` fails on red and passes on green. The old test
+    expected a card for a nonexistent path. The owner's decision changed that contract, so it now
+    expects none. `a_port_that_exists_but_cannot_be_opened_is_reported_once` keeps the card for a
+    plain file. `hud_service::tests::an_absent_serial_port_raises_no_notice` covers all three OSes.
+  - 2026-12-02 **ran locally** (macOS 26.6, Apple Silicon): `cargo fmt --check`, `cargo clippy
+    --workspace --all-targets -D warnings`, `cargo test --workspace --all-targets` and `--doc` all
+    passed.
+  - **compiled/tested in CI only** on Linux and Windows. CI run 46969773763 passed Build and test on
+    ubuntu-22.04, windows-latest and macos-15, and the MSRV build on all three. The first MSRV
+    macos-15 attempt was cancelled after waiting 15 min for a runner without starting a step; the
+    rerun passed.
+  - 2026-12-02 **checked by hand on hardware** (reTerminal Sticky on Wi-Fi with the cable out,
+    macOS 26.6): no card at resident start, after Apply, or after switching HUD off and on in the
+    tray. The Sticky kept showing `WI-FI` with fresh data.
+  - The ticket's two firmware checks, on the same setup:
+    - A `204` reply does not switch the status bar from `USB` to `WI-FI`. Confirmed, now AH-341.
+    - `STALE` between 60 s battery polls was not seen in five polls, 60 s apart, between 22:16 and
+      22:21. The status bar showed `WI-FI` the whole time. The 30 s redraw timer could still beat a
+      poll's confirmation by some 100 ms, but nothing showed on the panel. No ticket.
+
 - [x] **AH-338 — How the HUD refreshes the panel after a turn (aHerald-hud).**
   The owner chose a partial refresh, provided its stalls were explained. aHerald-hud branch
   `fix/AH-338-standby-stall`.
