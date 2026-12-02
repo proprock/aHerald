@@ -3,6 +3,26 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-327 — `aherald --hud-provision` over the cable.**
+  The command asks for the Wi-Fi name, the password (without echo) and the address to poll, suggested
+  from `[remote] bind`. It sends them with `hud-token` in the `provision` record to `[hud] serial_port`
+  and reports accepted, refused or no answer within 15 s.
+  - The values are checked first, and no error names a value.
+  - The password moves into a zeroing buffer, and so does the frame that carries it.
+  - The port is opened exclusively (`TIOCEXCL`; no sharing on Windows), so a running resident is
+    reported as holding it.
+  - Fixed on the way: with `VMIN=0` a tty answers an empty read with 0, which the worker took for a
+    hang-up and reopened the port after every hello. A hang-up is now `POLLHUP` from `poll`.
+  - Docs: `docs/hud-protocol.md`, `docs/configuration.md`, `docs/privacy.md`, `--help` and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - new tests, red first: record contents, field checks without echo, and success, refusal,
+      timeout, unopenable port and busy port against a pseudo-terminal peer;
+    - full workspace suite: 1180 passed, 0 failed;
+    - fmt, clippy and doctests clean;
+    - Windows and macOS cross-Clippy clean.
+  - Windows and macOS **compiled/tested in CI only**. The device side is AH-329, and the check on
+    hardware is AH-330.
+
 - [x] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
   With `[hud]` and `[remote]` on, `GET /v1/hud?rev=N` returns the snapshot as `application/json`, or
   `204` when `N` is its revision. A wrong or missing token gets `401`, checked in constant time; the

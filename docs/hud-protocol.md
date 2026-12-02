@@ -98,3 +98,8 @@ marks it stale on the device.
 - The device stores the values in NVS and replies `{"provisioned":true}` or
   `{"provisioned":false,"reason":"…"}`.
 - The device never accepts this record over Wi-Fi.
+- aHerald checks the values before sending: SSID 1–32 bytes; password empty (open network) or 8–63
+  characters; `url` is `http://HOST:PORT`, not loopback; token 64 hex characters. It waits 15 s for the
+  answer.
+- The port is opened exclusively, so a running resident that holds it must be stopped first
+  (`aherald --quit`).

@@ -922,17 +922,6 @@ Everything below is opt-in under `[hud]` and off by default. The device is read-
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
 
-- [ ] **AH-327 — `aherald --hud-provision` over the cable.**
-  Depends on AH-325, and on AH-329 for the device side.
-  - The user types the SSID and password at a prompt; aHerald never reads saved networks or credential
-    stores.
-  - Sends the host URL and `hud-token` in the `provision` record; the device accepts it only over the
-    cable.
-  - The password is held in a zeroing buffer and never logged or echoed.
-
-  Acceptance: a test against a fake serial peer covering success, a refusal and a timeout. Redaction of
-  the password in errors is tested.
-
 - [ ] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
   Depends on AH-325 and AH-326.
   - One aHerald polls another's `/v1/hud` with that host's `hud-token` and serves the snapshot over USB

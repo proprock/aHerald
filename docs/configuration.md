@@ -383,6 +383,21 @@ GET /v1/hud?rev=<last rev seen, 0 at first>      Authorization: Bearer <hud toke
   labels you opted into. Prefer a private network and a firewall rule that admits only the device.
 - `serial_port` is not needed for this; both can be used at once.
 
+### Setting up a HUD device for Wi-Fi (AH-327)
+
+Connect the device with its cable, set `[hud] serial_port`, stop the resident if it runs
+(`aherald --quit`; it holds the port) and run:
+
+```
+aherald --hud-provision
+```
+
+It asks for the Wi-Fi name and password (typed without echo; nothing is read from saved networks or
+the keychain) and for the address the device polls, suggested from `[remote] bind` when that is not
+loopback. It sends them with the HUD token over the cable and says whether the device accepted them.
+The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
+with `[hud]` and `[remote]` on.
+
 ### Claude status line text
 
 `[claude.statusline] format` is the text `aherald --statusline` prints when you have no status
