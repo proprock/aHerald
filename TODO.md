@@ -998,3 +998,21 @@ AH-327, AH-328 and AH-329 when convenient.
   path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
   for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
   the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
+
+- [ ] **AH-340 — The serial port is an optional fallback when the HUD also polls over Wi-Fi.**
+  Found on 2026-12-02 (macOS 26.6, aHerald 0.20.0): with the Sticky provisioned and polling over Wi-Fi
+  and the cable unplugged, **Apply** (or a fresh start) shows the error card "HUD: cannot open the serial
+  port … (No such file or directory)". Today a port that cannot be opened is shown once as a card
+  (`docs/configuration.md`), and Apply forgets that the device was there before. The owner decided on
+  2026-12-02 that the serial port is a backup path and must not raise a card while it is missing.
+  - Decide what still deserves a card: for example a port that exists but cannot be opened
+    (permissions, held by another program) versus a port that is simply absent.
+  - Also check on hardware, firmware side (aHerald-hud), once Wi-Fi delivers `200`: whether a `204`
+    reply switches the status bar from `USB` to `WI-FI` (`model_confirm` does not change the source),
+    and whether `stale_after = 60` with the 60 s battery poll interval, plus the 60 s USB freshness
+    window after unplugging, shows `STALE` between polls. Open firmware tickets for what is confirmed.
+
+  Acceptance: with `serial_port` set and the device absent, start, Apply and the HUD tray switch show no
+  card and Wi-Fi keeps working; a port that exists but fails to open still reports once; the guide and
+  `CHANGELOG.md` `[Unreleased]` describe the behaviour; tests cover absent and failing ports on all
+  three platforms.
