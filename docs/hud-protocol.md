@@ -75,7 +75,7 @@ Authorization: Bearer <hud-token>
 | `204` | Nothing changed; it also counts as a heartbeat |
 | `401` | Missing or wrong token, compared in constant time. The device stops and shows "re-provision". |
 | `404` | `[hud]` is off |
-| `503` | Too many connections; retry after the poll interval |
+| `503` | Too many connections, or a relay whose upstream went quiet; retry after the poll interval |
 
 - `hud-token` is separate from the hook token (`remote-token`). It is valid only for `GET /v1/hud`, and
   the hook token is not valid there.
@@ -85,10 +85,19 @@ Authorization: Bearer <hud-token>
 
 ## Relay
 
-A relaying aHerald polls `GET /v1/hud` on its `upstream` with that host's `hud-token`. It passes the
-snapshot on unchanged except for `rev`, which it numbers itself. It serves the result over USB and its
-own `/v1/hud`. When the upstream is unreachable it keeps serving the last snapshot, so `stale_after`
-marks it stale on the device.
+A relaying aHerald polls `GET /v1/hud` on its `upstream` every 10 s (5 s timeout) with that host's
+`hud-token`. It passes the snapshot on unchanged except for:
+
+- `rev`, which it numbers itself (it changes only when the content does);
+- `now`, which is the upstream's clock moved on by the time passed since the reply, so `since` and
+  `resets` stay consistent across hosts with different clocks.
+
+It serves the result over USB and its own `/v1/hud`, and shows no local sessions. A reply over 2048
+bytes, of another `v` or not JSON is refused and the last snapshot kept.
+
+When the upstream stops answering, the relay keeps serving the last snapshot until `stale_after`
+seconds have passed since the upstream last confirmed it (`200` or `204`). After that it sends nothing
+over USB, not even a heartbeat, and answers `503` on `/v1/hud`, so the device marks its data stale.
 
 ## Provisioning (cable only)
 

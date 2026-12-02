@@ -44,8 +44,8 @@ and keeps a queue so nothing is lost while you are away.
   ([privacy](docs/privacy.md)). Recipes per environment: [sandboxes](docs/sandboxes.md).
 - **Desk HUD (opt-in):** a small display beside the computer, such as the reTerminal Sticky, can show
   each session's state and the quota over a serial cable or by polling the `[remote]` listener with its own
-  read-only token (`[hud]`, off by default). It only reads: it
-  never answers an agent ([configuration](docs/configuration.md#desk-hud-over-a-serial-port-ah-325),
+  read-only token (`[hud]`, off by default). It can also relay the HUD of a remote workstation. It only
+  reads: it never answers an agent ([configuration](docs/configuration.md#desk-hud-over-a-serial-port-ah-325),
   [protocol](docs/hud-protocol.md)).
 - **Click to activate:** a click can bring the originating terminal or [Claude Desktop](https://claude.ai/download) session forward;
   on Windows, on macOS when you opt in, and on Linux X11 for one-session terminals, cards are

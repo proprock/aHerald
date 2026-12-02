@@ -21,6 +21,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   `aherald --remote-info` as `AHERALD_HUD_TOKEN`), which opens nothing else (AH-326).
 - `aherald --hud-provision` gives a HUD device on the cable the Wi-Fi name and password you type, the
   address to poll and the HUD token (AH-327).
+- `[hud] upstream` makes aHerald show another computer's HUD, for example a cloud workstation's over a
+  VPN, with that host's token from an environment variable (AH-328).
 - Messenger sinks can include the Codex or Claude session name with `include_session_name = true`.
   Named messages put the harness, optional location and session name above the event line.
   Templates can use `{session_name}` (AH-322).

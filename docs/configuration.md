@@ -398,6 +398,28 @@ loopback. It sends them with the HUD token over the cable and says whether the d
 The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
 with `[hud]` and `[remote]` on.
 
+### Desk HUD relay for a remote workstation (AH-328)
+
+When the agents run on another computer (for example a cloud Windows workstation reached over a VPN and
+RDP) and the HUD sits beside this one, let this aHerald show the other's HUD:
+
+```toml
+[hud]
+enabled = true
+serial_port = "COM5"                  # and/or [remote] for a device on Wi-Fi
+upstream = "http://10.8.0.1:47821"    # the other computer's [remote] bind, reachable from here
+upstream_token = "${AHERALD_HUD_UPSTREAM_TOKEN}"
+```
+
+- On the other computer, turn on `[hud]` and `[remote]` and run `aherald --remote-info`. Put its
+  `AHERALD_HUD_TOKEN` into the environment variable named here (user environment on Windows) and
+  restart aHerald. A literal token in `upstream_token` is refused at load.
+- This aHerald then shows only the other computer's sessions and quota, polled every 10 seconds.
+- If the other computer cannot be reached, the device keeps the last view until its `stale_after`
+  runs out, then shows it as stale. A refused token or a reply that is not a HUD snapshot is shown
+  as a card; an unreachable host is not.
+- The poll is plain HTTP. Keep it inside the VPN.
+
 ### Claude status line text
 
 `[claude.statusline] format` is the text `aherald --statusline` prints when you have no status

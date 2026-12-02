@@ -408,3 +408,8 @@ include_folder = false
 # Label each session with its known session name (Claude statusLine, Codex app-server with
 # [codex] session_names = true); default false.
 include_session_name = false
+# Relay: show another aHerald's HUD (for example a cloud workstation reached over a VPN) instead of
+# this computer's sessions. upstream is that host's [remote] address; upstream_token names the
+# environment variable holding its AHERALD_HUD_TOKEN (never the token itself). Polled every 10 s.
+# upstream = "http://10.8.0.1:47821"
+# upstream_token = "${AHERALD_HUD_UPSTREAM_TOKEN}"

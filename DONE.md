@@ -3,6 +3,27 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
+  `[hud] upstream = "http://HOST:PORT"` and `upstream_token = "${NAME}"` make the hub poll that host's
+  `GET /v1/hud?rev=<its rev>` every 10 s (5 s timeout). The token comes only from the environment, and a
+  literal one is refused at load without being echoed. The hub shows the upstream's snapshot instead of
+  local events, numbering `rev` itself and moving the upstream clock on with local time.
+  - Replies over 2048 bytes, of another version or not JSON are refused, and the last snapshot is kept.
+  - While the upstream is quiet, the last snapshot is served until `stale_after`. After that the serial
+    link sends nothing (no heartbeat) and `/v1/hud` answers `503`, so the device goes stale. This settles
+    the spec's earlier wording: serving the last snapshot forever would never let the device go stale.
+  - A refused token or a bad reply is a card; an unreachable host is not.
+  - Docs: `docs/hud-protocol.md`, `docs/configuration.md`, `docs/privacy.md`, `config.example.toml`,
+    README and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - tests with a fake upstream for change, no change, unreachable, `401` and an oversized reply;
+    - pure tests: renumbering, clock, freshness and invalid replies;
+    - config, token-variable, `503` and serial-silence tests;
+    - full workspace suite: 1204 passed, 0 failed;
+    - fmt, clippy, doctests, and Windows and macOS cross-Clippy clean.
+  - Windows and macOS **compiled/tested in CI only**. The real VPN + RDP setup is a hand check (AH-330
+    covers the COM-redirection variant).
+
 - [x] **AH-327 — `aherald --hud-provision` over the cable.**
   The command asks for the Wi-Fi name, the password (without echo) and the address to poll, suggested
   from `[remote] bind`. It sends them with `hud-token` in the `provision` record to `[hud] serial_port`

@@ -922,17 +922,6 @@ Everything below is opt-in under `[hud]` and off by default. The device is read-
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
 
-- [ ] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
-  Depends on AH-325 and AH-326.
-  - One aHerald polls another's `/v1/hud` with that host's `hud-token` and serves the snapshot over USB
-    and its own `/v1/hud`, renumbering `rev`.
-  - Polls are bounded in size and time. While the upstream is unreachable, it keeps serving the last
-    snapshot.
-  - For the VPN + RDP case in the research note, section 4.
-
-  Acceptance: tests with a fake upstream for change, no change, unreachable, `401` and an oversized
-  reply.
-
 - [ ] **AH-329 — Sticky firmware in its own repository (external).**
   Depends on AH-324.
   - A new C++ ESP-IDF v5.4 repository on Seeed's MIT components and the `dashboard` layering.
