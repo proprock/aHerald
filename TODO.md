@@ -950,3 +950,50 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
+- [ ] **AH-333 — A HUD switch in the tray menu.**
+  Depends on AH-325. Owner's decisions (2026-12-02): the item `HUD` sits right after `Messenger` and
+  only with `[hud]` on; switching it off is not saved to `config.toml` and a restart turns it back on.
+  - Off lets go of the serial port and sends nothing; `GET /v1/hud` answers `404`. Events and quota are
+    still taken, so switching it on sends the current snapshot at once.
+  - Windows, macOS and Linux in the same pull request.
+
+  Acceptance: shared menu, effect, hub and route tests pass; the item works on Linux by hand; Windows
+  and macOS are compiled and tested in CI.
+
+- [ ] **AH-334 — All of aHerald's quota on the HUD.**
+  Depends on AH-324. Owner's decision (2026-12-02): protocol v1 grows optional fields and the snapshot
+  cap becomes 4096 bytes, so firmware 0.1.0 keeps working and ignores them.
+  - Send what the tray's usage details show: every Codex bucket with its name, credits and balance,
+    extra usage and spend with their limit, reset credits, the plan, a reached limit and the Claude Fable
+    window.
+  - `docs/hud-protocol.md`, fixtures and `docs/privacy.md` (which fields leave the computer).
+
+  Acceptance: model tests for every field and the cap; the fixtures parse; the docs list each field.
+
+- [ ] **AH-335 — Auto-rotate in the HUD firmware (aHerald-hud).**
+  Depends on AH-329. Owner's decision (2026-12-02): all four orientations, landscape 800×480 and
+  portrait 480×800, each also upside down.
+  - The Sticky's LSM6DS3TR-C accelerometer from Seeed's dashboard example; rotate on a stable new
+    orientation; flat on the desk keeps the last one.
+  - A portrait layout for every page.
+
+  Acceptance: host tests for the orientation choice and both layouts; checked by hand on the Sticky.
+
+- [ ] **AH-336 — The full quota page in the HUD firmware (aHerald-hud).**
+  Depends on AH-334 and AH-335. Show every field AH-334 sends, in both orientations, and keep
+  showing firmware 0.1.0's two windows when only they come.
+
+  Acceptance: host tests render the AH-334 fixtures; checked by hand on the Sticky.
+
+- [ ] **AH-337 — Evaluate the `serialport` crate for the HUD's port.**
+  Depends on AH-325. The HUD's only per-OS code is opening the serial port (termios in
+  `src/unix/serial.rs`, Win32 in `src/windows/`), because the standard library has no serial API.
+  - Compare `serialport` with the current code: what it replaces (open, 8N1, DTR/RTS low, exclusive
+    access, wake-up on read), license, MSRV, binary size, and its Linux `libudev` default (off).
+  - Keep the behaviour the tests pin: a port held by another program is refused as busy, a released
+    port is free at once, and an unplugged device is reported without blocking hooks.
+  - Ask the owner with the comparison before switching; the dependency is justified in the pull request.
+
+  Acceptance: the comparison is recorded in `docs/notes/`; if the owner agrees, the port code is
+  replaced, `tests/hud_serial.rs` passes unchanged and Windows and macOS pass in CI.
+

@@ -74,7 +74,7 @@ Authorization: Bearer <hud-token>
 | `200` with the snapshot (`Content-Type: application/json`) | `rev` differs from the current one |
 | `204` | Nothing changed; it also counts as a heartbeat |
 | `401` | Missing or wrong token, compared in constant time. The device stops and shows "re-provision". |
-| `404` | `[hud]` is off |
+| `404` | `[hud]` is off, or switched off in the tray menu |
 | `503` | Too many connections, or a relay whose upstream went quiet; retry after the poll interval |
 
 - `hud-token` is separate from the hook token (`remote-token`). It is valid only for `GET /v1/hud`, and

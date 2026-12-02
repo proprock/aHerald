@@ -189,6 +189,8 @@ pub enum Effect {
     /// The card on screen must be drawn again.
     Redraw,
     ToggleMessenger,
+    /// Pauses or resumes the desk HUD.
+    ToggleHud,
     OpenConfig,
     /// Apply was refused: say this on a notice card; the running resident stays.
     ShowNotice(String),
@@ -242,6 +244,7 @@ pub fn apply(
             vec![Effect::SwitchesChanged, audio, Effect::Redraw]
         }
         C::Messenger => vec![Effect::ToggleMessenger],
+        C::Hud => vec![Effect::ToggleHud],
         C::Config => vec![Effect::OpenConfig],
         // A replacement that cannot load its configuration would exit silently and leave no
         // resident: validate first and keep the running one.
@@ -1557,6 +1560,7 @@ mod tests {
             let mut s = with(false, true, true);
             for (command, effects) in [
                 (Command::Messenger, vec![Effect::ToggleMessenger]),
+                (Command::Hud, vec![Effect::ToggleHud]),
                 (Command::Config, vec![Effect::OpenConfig]),
                 (Command::Exit, vec![Effect::Quit]),
                 (Command::About, vec![Effect::ShowAbout]),

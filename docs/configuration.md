@@ -363,6 +363,10 @@ include_session_name = false
 - A port that cannot be opened is shown once as a card. After the device was there, a missing port
   is taken as unplugged and tried again at the next change, without a card.
 - The device can only read: nothing it sends answers an agent or dismisses a card.
+- **Tray switch (AH-333):** with `[hud]` on, the tray menu has a **HUD** item right after Messenger
+  (Windows, macOS and Linux). Off lets go of the serial port, sends nothing, and `GET /v1/hud` answers
+  `404`, so the device shows its last view as stale. Sessions and quota are still followed, so on again
+  sends the current view at once. The switch lasts until you exit; the next start uses `enabled`.
 
 ### Desk HUD over the network (AH-326)
 
