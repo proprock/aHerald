@@ -11,6 +11,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 ## [Unreleased]
 
 ### Added
+- Desk HUD over a serial port: with `[hud] enabled = true` and `serial_port`, the resident sends a
+  read-only snapshot of session states (working, needs you, done, idle) and Claude and Codex quota
+  to a display such as the reTerminal Sticky, as `AHUD1` frames when it changes, on the device's
+  hello and as a heartbeat. Session ids are hashed; folder and session-name labels are opt-in
+  (AH-324, AH-325).
 - Messenger sinks can include the Codex or Claude session name with `include_session_name = true`.
   Named messages put the harness, optional location and session name above the event line.
   Templates can use `{session_name}` (AH-322).

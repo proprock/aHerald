@@ -922,19 +922,6 @@ Everything below is opt-in under `[hud]` and off by default. The device is read-
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
 
-- [ ] **AH-325 — USB serial transport on Windows, macOS and Linux.**
-  Depends on AH-324.
-  - `[hud] serial_port`. Unix uses `termios` through `libc`; Windows uses the comm API through `windows`
-    with `Win32_Devices_Communication`. No new crate; if one turns out to be needed, ask first.
-  - 115200 8N1, DTR and RTS held low; `AHUD1 <crc32>` framing, heartbeat, and a snapshot after `hello`.
-  - A worker thread with a bounded queue and write deadlines, so hooks never wait.
-  - The port vanishing or reappearing is retried without a busy loop: an idle resident does not wake up
-    periodically while no device is attached.
-  - Docs: `docs/configuration.md`, `docs/privacy.md`, README and CHANGELOG.
-
-  Acceptance: framing and CRC unit tests; an integration test on a pseudo-terminal pair on Linux and
-  macOS; a Windows compile in CI. Hardware evidence goes to AH-331.
-
 - [ ] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
   Depends on AH-324.
   - Replies `200` with the snapshot, `204` when nothing changed, `401` for a wrong or missing token

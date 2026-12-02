@@ -337,6 +337,33 @@ with those two variables set:
   tried again every 30 seconds. There is no autostart: a resident must be running.
 - Limits: 64 KiB per request, one second per request, eight connections at once.
 
+### Desk HUD over a serial port (AH-325)
+
+With `[hud] enabled = true` and `serial_port` set, the resident sends a small read-only snapshot of
+your agent sessions and quota to a desk display such as the reTerminal Sticky
+([protocol](hud-protocol.md)):
+
+```toml
+[hud]
+enabled = true
+serial_port = "/dev/ttyACM0"   # COM5 on Windows, /dev/cu.usbserial-1110 on macOS
+include_folder = false
+include_session_name = false
+```
+
+- Each session reads `working` (prompt, tool or model activity), `needs_you` (a permission or input
+  wait), `done` (turn ended), or `idle` after 10 minutes done; a session that ends leaves the list.
+  It is shown whatever the card settings say. Quota comes from the Claude and Codex usage features
+  when they are on.
+- Session ids go out as short salted hashes. Labels are off unless `include_folder` (the folder name)
+  or `include_session_name` (the known session name) is on.
+- The port is 115200 baud, 8N1, with DTR and RTS held low so a board with auto-reset does not
+  restart. aHerald opens it when there is something to send and writes only when the snapshot
+  changes, when the device says hello, and as a heartbeat every 20 seconds. Hooks never wait for it.
+- A port that cannot be opened is shown once as a card. After the device was there, a missing port
+  is taken as unplugged and tried again at the next change, without a card.
+- The device can only read: nothing it sends answers an agent or dismisses a card.
+
 ### Claude status line text
 
 `[claude.statusline] format` is the text `aherald --statusline` prints when you have no status

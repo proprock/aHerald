@@ -3,6 +3,34 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-325 — USB serial transport on Windows, macOS and Linux.**
+  `[hud]` (`enabled`, `serial_port`, `include_folder`, `include_session_name`; off by default) starts a
+  `Hub` in the resident (`src/hud_service.rs`). Its worker opens the port when there is something to
+  send. It writes `AHUD1 <crc32> <json>` frames (`src/hud_link.rs`) when the snapshot's revision
+  changes, when the device says hello, and as a 20 s heartbeat; otherwise it sleeps until woken.
+  - Ports: `src/unix/serial.rs` uses termios with poll and a self-pipe; `src/windows/serial.rs` uses
+    overlapped I/O with a wake event. Both run 115200 8N1 with DTR and RTS cleared. No new crate;
+    the `windows` crate gained `Win32_Devices_Communication`.
+  - Events reach the HUD through the shared `resident_request` path, so all three residents feed it,
+    activity included and whatever the card settings. The usage services hand over each published
+    quota, and a HUD started late gets the last one.
+  - A port that cannot be opened is one card; after the device was seen, a missing port counts as
+    unplugged.
+  - Docs: `docs/configuration.md`, `docs/privacy.md`, README, CHANGELOG and `config.example.toml`.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - framing, config, model and resident-request tests, each red first and then green;
+    - `tests/hud_serial.rs` on a pseudo-terminal: change, hello, heartbeat, unopenable port, prompt
+      stop;
+    - fmt, workspace Clippy, all-targets tests (1155 passed), doctests and `remote_listener`;
+    - an isolated resident (cards and sound off) behind a pseudo-terminal "device" received
+      `working`, `needs_you`, `done`, the same `rev` again after a hello, and an empty list after
+      `SessionEnd`, from real `aherald --hook --agent claude` calls.
+  - macOS: the pseudo-terminal test is **compiled/tested in CI only**; a cross Clippy for
+    `aarch64-apple-darwin` passed locally.
+  - Windows **compiled/tested in CI only**: a cross Clippy for `x86_64-pc-windows-msvc` passed
+    locally, but the serial code has not run there.
+  - Hardware is AH-331.
+
 - [x] **AH-324 — `hud` model and frozen protocol v1.**
   `src/hud.rs` builds the HUD snapshot from resident events and usage buckets. Activity is
   `working`; permission and input waits are `needs_you`; a turn end, error or interrupt is `done`,
