@@ -22,7 +22,9 @@ pub trait Controls {
     }
     /// Called for each valid agent event, activity included, for the desk HUD. It must return at
     /// once; the default hands it to the resident's HUD (`crate::hud_service`).
-    fn hud(&mut self, _event: &crate::events::Event) {}
+    fn hud(&mut self, event: &crate::events::Event) {
+        crate::hud_service::observe(event);
+    }
 }
 
 /// The state every resident shares between its event loop and its IPC listener; `ext` carries what
@@ -362,6 +364,7 @@ fn observe_activity(
     settings: &Config,
     now: u64,
 ) {
+    state.hud(event);
     state.warnings().observe(event, settings, now);
     state.queue().clear_session_warnings(event);
     state.queue().observe_activity(event);
@@ -600,6 +603,7 @@ fn respond_with_focus(
                     },
                 );
             }
+            state.hud(&event);
             state.warnings().observe(&event, settings, now);
             state.queue().clear_session_warnings(&event);
             if event.source == Source::App {

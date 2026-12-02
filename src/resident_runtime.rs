@@ -56,6 +56,7 @@ pub fn start<T: Send + 'static>(
         wake.clone(),
     ));
     crate::forward::start(config);
+    crate::hud_service::start(config);
     runtime.remote = crate::remote::start_if_enabled(
         config,
         path,
@@ -128,6 +129,7 @@ impl Drop for Runtime {
         crate::notice::clear();
         drop(self.remote.take());
         crate::forward::stop();
+        crate::hud_service::stop();
         self.stop.store(true, Ordering::Release);
         self.stop_event.signal();
         if let Some(listener) = self.listener.take() {

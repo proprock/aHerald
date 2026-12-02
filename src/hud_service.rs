@@ -213,3 +213,75 @@ fn resolve_names(shared: &Shared, settings: &Settings) {
         }
     }
 }
+
+/// The resident's hub, while `[hud]` is on.
+static RUNNING: Mutex<Option<Hub>> = Mutex::new(None);
+/// The last quota of each agent, kept whether or not the HUD runs, so a hub started after the
+/// usage services published still shows it.
+static LAST_USAGE: Mutex<Vec<(Agent, Option<Bucket>)>> = Mutex::new(Vec::new());
+
+fn running() -> MutexGuard<'static, Option<Hub>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts the resident's HUD as configured, replacing one already running.
+pub fn start(config: &crate::config::Config) {
+    stop();
+    let hud = &config.hud;
+    if !hud.enabled {
+        return;
+    }
+    let codex = (hud.include_session_name && config.codex.session_names).then(|| {
+        crate::session_source::CodexNames::new(crate::app_server::StdioTransport::codex_controlled)
+    });
+    let names: Names = Box::new(move |harness, id| match harness {
+        "claude" => crate::session_source::claude_name(id),
+        "codex" => codex.as_ref()?.name(id),
+        _ => None,
+    });
+    let hub = Hub::start(Settings {
+        serial_port: hud.serial_port.clone(),
+        labels: Labels {
+            folder: hud.include_folder,
+            session_name: hud.include_session_name,
+        },
+        heartbeat: HEARTBEAT,
+        retry: Duration::from_secs(5),
+        names,
+        notice: Box::new(crate::notice::post),
+    });
+    for (agent, bucket) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        hub.usage(*agent, bucket.as_ref());
+    }
+    *running() = Some(hub);
+}
+
+/// Stops the resident's HUD; its worker ends within a moment.
+pub fn stop() {
+    let hub = running().take();
+    drop(hub);
+}
+
+/// Hands a resident event to the HUD, if it runs.
+pub fn observe(event: &Event) {
+    if let Some(hub) = running().as_ref() {
+        hub.observe(event);
+    }
+}
+
+/// Records an agent's quota and hands it to the HUD, if it runs.
+pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
+    {
+        let mut last = LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner());
+        last.retain(|(a, _)| *a != agent);
+        last.push((agent, bucket.cloned()));
+    }
+    if let Some(hub) = running().as_ref() {
+        hub.usage(agent, bucket);
+    }
+}
+
+/// The resident's current snapshot, if the HUD runs.
+pub fn snapshot() -> Option<Snapshot> {
+    running().as_ref().map(Hub::snapshot)
+}
