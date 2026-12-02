@@ -138,7 +138,16 @@ impl Port {
             {
                 return Err(last_error());
             }
-            // One holder at a time: a second open (another aHerald) fails with EBUSY.
+            // One holder at a time. An advisory lock refuses another aHerald on every Unix; a
+            // macOS pseudo-terminal ignores TIOCEXCL, which only keeps other programs out.
+            if libc::flock(raw, libc::LOCK_EX | libc::LOCK_NB) != 0 {
+                let error = last_error();
+                return Err(if error.kind() == io::ErrorKind::WouldBlock {
+                    io::Error::from_raw_os_error(libc::EBUSY)
+                } else {
+                    error
+                });
+            }
             if libc::ioctl(raw, libc::TIOCEXCL as _) != 0 {
                 return Err(last_error());
             }
