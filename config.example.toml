@@ -395,3 +395,21 @@ enabled = false
 # and some VMs; a Linux Docker or Firecracker guest needs the host's address on its bridge (for
 # example 172.17.0.1:47821 or 172.16.0.1:47821), which stays unbound until that bridge exists.
 bind = "127.0.0.1:47821"
+
+[hud]
+# Show session states and quota on a desk HUD device such as the reTerminal Sticky; default false.
+# Needs resident mode. See docs/configuration.md and docs/hud-protocol.md.
+enabled = false
+# The device's serial port: COM5 on Windows, /dev/ttyACM0 or /dev/ttyUSB0 on Linux,
+# /dev/cu.usbserial-1110 on macOS. Without it there is no serial link.
+# serial_port = "/dev/ttyACM0"
+# Label each session with its folder name; default false.
+include_folder = false
+# Label each session with its known session name (Claude statusLine, Codex app-server with
+# [codex] session_names = true); default false.
+include_session_name = false
+# Relay: show another aHerald's HUD (for example a cloud workstation reached over a VPN) instead of
+# this computer's sessions. upstream is that host's [remote] address; upstream_token names the
+# environment variable holding its AHERALD_HUD_TOKEN (never the token itself). Polled every 10 s.
+# upstream = "http://10.8.0.1:47821"
+# upstream_token = "${AHERALD_HUD_UPSTREAM_TOKEN}"

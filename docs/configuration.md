@@ -337,6 +337,89 @@ with those two variables set:
   tried again every 30 seconds. There is no autostart: a resident must be running.
 - Limits: 64 KiB per request, one second per request, eight connections at once.
 
+### Desk HUD over a serial port (AH-325)
+
+With `[hud] enabled = true` and `serial_port` set, the resident sends a small read-only snapshot of
+your agent sessions and quota to a desk display such as the reTerminal Sticky
+([protocol](hud-protocol.md)):
+
+```toml
+[hud]
+enabled = true
+serial_port = "/dev/ttyACM0"   # COM5 on Windows, /dev/cu.usbserial-1110 on macOS
+include_folder = false
+include_session_name = false
+```
+
+- Each session reads `working` (prompt, tool or model activity), `needs_you` (a permission or input
+  wait), `done` (turn ended), or `idle` after 10 minutes done; a session that ends leaves the list.
+  It is shown whatever the card settings say. Quota comes from the Claude and Codex usage features
+  when they are on.
+- Session ids go out as short salted hashes. Labels are off unless `include_folder` (the folder name)
+  or `include_session_name` (the known session name) is on.
+- The port is 115200 baud, 8N1, with DTR and RTS held low so a board with auto-reset does not
+  restart. aHerald opens it when there is something to send and writes only when the snapshot
+  changes, when the device says hello, and as a heartbeat every 20 seconds. Hooks never wait for it.
+- A port that cannot be opened is shown once as a card. After the device was there, a missing port
+  is taken as unplugged and tried again at the next change, without a card.
+- The device can only read: nothing it sends answers an agent or dismisses a card.
+
+### Desk HUD over the network (AH-326)
+
+With both `[hud] enabled = true` and `[remote] enabled = true`, a HUD device on your network can poll
+the snapshot instead of using a cable:
+
+```
+GET /v1/hud?rev=<last rev seen, 0 at first>      Authorization: Bearer <hud token>
+```
+
+- The answer is the snapshot as JSON, or `204 No Content` when `rev` is still current. `401` means
+  a wrong token; `404` means the HUD is off.
+- The HUD has its own token, kept in `hud-token` beside `config.toml` (readable by you only) and
+  printed by `aherald --remote-info` as `AHERALD_HUD_TOKEN`. It opens only `GET /v1/hud`, and the hook
+  token does not open it, so a token read from the device cannot post events.
+- To reach a device on your LAN, `[remote] bind` must be this computer's address on that network.
+  There is no TLS: anyone on the network can read the snapshot as it passes, which includes the
+  labels you opted into. Prefer a private network and a firewall rule that admits only the device.
+- `serial_port` is not needed for this; both can be used at once.
+
+### Setting up a HUD device for Wi-Fi (AH-327)
+
+Connect the device with its cable, set `[hud] serial_port`, stop the resident if it runs
+(`aherald --quit`; it holds the port) and run:
+
+```
+aherald --hud-provision
+```
+
+It asks for the Wi-Fi name and password (typed without echo; nothing is read from saved networks or
+the keychain) and for the address the device polls, suggested from `[remote] bind` when that is not
+loopback. It sends them with the HUD token over the cable and says whether the device accepted them.
+The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
+with `[hud]` and `[remote]` on.
+
+### Desk HUD relay for a remote workstation (AH-328)
+
+When the agents run on another computer (for example a cloud Windows workstation reached over a VPN and
+RDP) and the HUD sits beside this one, let this aHerald show the other's HUD:
+
+```toml
+[hud]
+enabled = true
+serial_port = "COM5"                  # and/or [remote] for a device on Wi-Fi
+upstream = "http://10.8.0.1:47821"    # the other computer's [remote] bind, reachable from here
+upstream_token = "${AHERALD_HUD_UPSTREAM_TOKEN}"
+```
+
+- On the other computer, turn on `[hud]` and `[remote]` and run `aherald --remote-info`. Put its
+  `AHERALD_HUD_TOKEN` into the environment variable named here (user environment on Windows) and
+  restart aHerald. A literal token in `upstream_token` is refused at load.
+- This aHerald then shows only the other computer's sessions and quota, polled every 10 seconds.
+- If the other computer cannot be reached, the device keeps the last view until its `stale_after`
+  runs out, then shows it as stale. A refused token or a reply that is not a HUD snapshot is shown
+  as a card; an unreachable host is not.
+- The poll is plain HTTP. Keep it inside the VPN.
+
 ### Claude status line text
 
 `[claude.statusline] format` is the text `aherald --statusline` prints when you have no status

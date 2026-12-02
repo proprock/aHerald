@@ -39,12 +39,19 @@ const POLL: Duration = Duration::from_millis(20);
 /// How the listener hands an event to the resident: the same decision the local pipe makes.
 pub type Deliver = Arc<dyn Fn(Request) -> Response + Send + Sync>;
 
+/// Where `GET /v1/hud` reads the desk HUD's snapshot; `None` while the HUD does not run.
+pub type HudSource = Arc<dyn Fn() -> Option<crate::hud::Snapshot> + Send + Sync>;
+
 /// What the listener needs to serve; built once by the resident.
 pub struct Context {
     pub config: Config,
     /// The shared secret, 64 hexadecimal characters.
     pub token: String,
     pub deliver: Deliver,
+    /// The desk HUD's read-only token; `None` with `[hud]` off. It is valid on `GET /v1/hud`
+    /// only, and the hook token is not valid there.
+    pub hud_token: Option<String>,
+    pub hud: Option<HudSource>,
 }
 
 /// The answer to one request.
@@ -52,18 +59,26 @@ pub struct Context {
 pub struct Reply {
     pub status: u16,
     pub body: String,
+    pub content_type: &'static str,
 }
+
+const TEXT: &str = "text/plain; charset=utf-8";
 
 impl Reply {
     fn status(status: u16) -> Self {
+        Self::text(status, String::new())
+    }
+    fn text(status: u16, body: String) -> Self {
         Self {
             status,
-            body: String::new(),
+            body,
+            content_type: TEXT,
         }
     }
     fn reason(&self) -> &'static str {
         match self.status {
             200 => "OK",
+            204 => "No Content",
             400 => "Bad Request",
             401 => "Unauthorized",
             404 => "Not Found",
@@ -168,6 +183,47 @@ fn route(head: &Head) -> Result<Agent, Reply> {
     agent.ok_or(Reply::status(400))
 }
 
+/// `GET /v1/hud?rev=N`: the desk HUD's snapshot, or no content when `N` is its revision. Only the
+/// HUD's own token opens it.
+fn hud(context: &Context, head: &Head) -> Reply {
+    let (Some(token), Some(source)) = (context.hud_token.as_deref(), context.hud.as_ref()) else {
+        return Reply::status(404);
+    };
+    if !authorized(head, token) {
+        return Reply::status(401);
+    }
+    if head.method != "GET" {
+        return Reply::status(405);
+    }
+    let query = head.target.split_once('?').map_or("", |(_, q)| q);
+    let mut seen = None;
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        match pair.split_once('=') {
+            Some(("rev", n)) if seen.is_none() => {
+                seen = Some(n.parse::<u64>().map_err(|_| ()));
+            }
+            _ => return Reply::status(400),
+        }
+    }
+    let seen = match seen {
+        None => 0,
+        Some(Ok(n)) => n,
+        Some(Err(())) => return Reply::status(400),
+    };
+    // A relay whose upstream went quiet: no answer, so the device marks its data stale.
+    let Some(snapshot) = source() else {
+        return Reply::status(503);
+    };
+    if snapshot.rev == seen {
+        return Reply::status(204);
+    }
+    Reply {
+        status: 200,
+        body: snapshot.encode(),
+        content_type: "application/json",
+    }
+}
+
 fn authorized(head: &Head, token: &str) -> bool {
     head.authorization
         .as_deref()
@@ -214,10 +270,7 @@ pub fn process(context: &Context, agent: Agent, body: &[u8]) -> Reply {
     event.tty = None;
     let reply = agent.hook_reply(&event).unwrap_or_default().to_owned();
     match (context.deliver)(Request::Event { event }) {
-        Response::Accepted => Reply {
-            status: 200,
-            body: reply,
-        },
+        Response::Accepted => Reply::text(200, reply),
         _ => Reply::status(503),
     }
 }
@@ -226,13 +279,14 @@ pub fn process(context: &Context, agent: Agent, body: &[u8]) -> Reply {
 fn serve_connection(context: &Context, mut stream: TcpStream) {
     let deadline = Instant::now() + REQUEST_DEADLINE;
     let reply = read_and_process(context, &mut stream, deadline);
-    if reply.status != 200 {
+    if !matches!(reply.status, 200 | 204) {
         log(Record::RemoteRejected(reject_code(reply.status)));
     }
     let text = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         reply.status,
         reply.reason(),
+        reply.content_type,
         reply.body.len(),
         reply.body
     );
@@ -274,16 +328,20 @@ fn read_and_process(context: &Context, stream: &mut TcpStream, deadline: Instant
         Ok(head) => head,
         Err(reply) => return reply,
     };
+    let path = head
+        .target
+        .split_once('?')
+        .map_or(head.target.as_str(), |(p, _)| p);
+    if path == "/v1/hud" {
+        return hud(context, &head);
+    }
     // Before anything else is said about the route or the body: no token, no answer.
     if !authorized(&head, &context.token) {
         return Reply::status(401);
     }
     // `aherald-ping --self-test`: proves the address and the token without making a card.
     if head.target == "/v1/ping" {
-        return Reply {
-            status: 200,
-            body: "aherald".into(),
-        };
+        return Reply::text(200, "aherald".into());
     }
     let agent = match route(&head) {
         Ok(agent) => agent,
@@ -334,10 +392,21 @@ pub fn start_if_enabled(
             return None;
         }
     };
+    // A HUD token that cannot be had leaves only the HUD route closed.
+    let hud_token = if config.hud.enabled {
+        load_or_create_hud_token(directory).ok()
+    } else {
+        None
+    };
+    let hud: Option<HudSource> = hud_token
+        .is_some()
+        .then(|| Arc::new(crate::hud_service::snapshot) as HudSource);
     let context = Arc::new(Context {
         config: config.clone(),
         token,
         deliver,
+        hud_token,
+        hud,
     });
     Some(Remote::start(bind, context))
 }
@@ -354,6 +423,10 @@ pub fn info(config: &Config, config_path: &std::path::Path) -> Result<String, St
         "AHERALD_ENDPOINT=http://{}\nAHERALD_TOKEN={token}\n",
         config.remote.bind
     );
+    if config.hud.enabled {
+        let hud = load_or_create_hud_token(directory)?;
+        text.push_str(&format!("AHERALD_HUD_TOKEN={hud}\n"));
+    }
     text.push_str(
         "# In the guest, use the address that reaches this machine instead of the host above.\n",
     );
@@ -495,43 +568,54 @@ pub fn generate_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The desk HUD's token in `directory/hud-token`, created like the remote token.
+pub fn load_or_create_hud_token(directory: &std::path::Path) -> Result<String, String> {
+    load_or_create(directory, "hud-token", "HUD")
+}
+
 /// The token in `directory/remote-token`, created (readable by this user only) when absent.
 pub fn load_or_create_token(directory: &std::path::Path) -> Result<String, String> {
-    let path = directory.join("remote-token");
+    load_or_create(directory, "remote-token", "remote")
+}
+
+fn load_or_create(directory: &std::path::Path, file: &str, what: &str) -> Result<String, String> {
+    let path = directory.join(file);
     if let Ok(text) = std::fs::read_to_string(&path) {
         let token = text.trim();
         if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(token.to_owned());
         }
-        return Err("the remote token file is damaged; delete it to create a new one".into());
+        return Err(format!(
+            "the {what} token file is damaged; delete it to create a new one"
+        ));
     }
     let token = generate_token()?;
-    write_private(&path, &token)?;
+    write_private(&path, &token, what)?;
     Ok(token)
 }
 
 #[cfg(unix)]
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+fn write_private(path: &std::path::Path, text: &str, what: &str) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)
-        .map_err(|e| format!("cannot create the remote token file: {e}"))?;
+        .map_err(|e| format!("cannot create the {what} token file: {e}"))?;
     file.write_all(text.as_bytes())
-        .map_err(|e| format!("cannot write the remote token file: {e}"))
+        .map_err(|e| format!("cannot write the {what} token file: {e}"))
 }
 
 #[cfg(windows)]
-fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+fn write_private(path: &std::path::Path, text: &str, what: &str) -> Result<(), String> {
     // The file sits beside the portable configuration, which only this user can reach.
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .and_then(|mut file| file.write_all(text.as_bytes()))
-        .map_err(|e| format!("cannot create the remote token file: {e}"))
+        .map_err(|e| format!("cannot create the {what} token file: {e}"))
 }
 
 #[cfg(test)]
@@ -553,8 +637,27 @@ mod info_tests {
             "AHERALD_ENDPOINT=http://172.17.0.1:5000\nAHERALD_TOKEN={token}\n"
         )));
         assert!(text.contains("firewall"));
+        assert!(!text.contains("AHERALD_HUD_TOKEN"));
         let off = info(&Config::parse("", &dir).unwrap(), &dir.join("config.toml")).unwrap();
         assert!(off.contains("[remote] is off"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_hud_token_is_its_own_file_and_the_info_names_it_with_the_hud_on() {
+        let dir = std::env::temp_dir().join(format!("aherald-hud-info-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hud = load_or_create_hud_token(&dir).unwrap();
+        assert_eq!(hud.len(), 64);
+        assert_eq!(load_or_create_hud_token(&dir).unwrap(), hud);
+        assert_ne!(load_or_create_token(&dir).unwrap(), hud);
+        let config =
+            Config::parse("[remote]\nenabled = true\n[hud]\nenabled = true\n", &dir).unwrap();
+        let text = info(&config, &dir.join("config.toml")).unwrap();
+        assert!(
+            text.contains(&format!("AHERALD_HUD_TOKEN={hud}\n")),
+            "{text}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
@@ -581,9 +684,119 @@ mod tests {
                 config,
                 token: TOKEN.into(),
                 deliver,
+                hud_token: None,
+                hud: None,
             }),
             seen,
         )
+    }
+
+    const HUD_TOKEN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    /// A listener whose HUD shows one working Claude session at revision 3.
+    fn listen_hud() -> (Remote, SocketAddr) {
+        let (context, _) = context("");
+        let mut context = Arc::into_inner(context).unwrap();
+        context.hud_token = Some(HUD_TOKEN.into());
+        context.hud = Some(Arc::new(|| {
+            let mut model = crate::hud::Model::new(crate::hud::Labels::default());
+            let mut event = Event::demo("turn_complete").unwrap();
+            event.source = crate::events::Source::ClaudeHook;
+            event.session_id = Some("s1".into());
+            event.activity = true;
+            for _ in 0..3 {
+                model.observe(&event, 100);
+                model.snapshot(100);
+                event.activity = !event.activity;
+            }
+            Some(model.snapshot(100))
+        }));
+        start(Arc::new(context))
+    }
+
+    fn get(addr: SocketAddr, token: Option<&str>, target: &str) -> (u16, String, String) {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("GET {target} HTTP/1.1\r\nHost: x\r\n{auth}\r\n");
+        stream.write_all(head.as_bytes()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut text = String::new();
+        let _ = stream.read_to_string(&mut text);
+        let status = text
+            .split(' ')
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let content_type = head
+            .lines()
+            .find_map(|l| l.strip_prefix("Content-Type: "))
+            .unwrap_or_default()
+            .to_owned();
+        (status, content_type, body.to_owned())
+    }
+
+    #[test]
+    fn a_hud_poll_with_its_token_gets_the_snapshot_as_json() {
+        let (_remote, addr) = listen_hud();
+        let (status, content_type, body) = get(addr, Some(HUD_TOKEN), "/v1/hud?rev=0");
+        assert_eq!((status, content_type.as_str()), (200, "application/json"));
+        let snapshot: crate::hud::Snapshot = serde_json::from_str(&body).unwrap();
+        assert_eq!(snapshot.rev, 3);
+        assert_eq!(snapshot.sessions.len(), 1);
+    }
+
+    #[test]
+    fn a_hud_poll_at_the_current_revision_gets_no_content() {
+        let (_remote, addr) = listen_hud();
+        let (status, _, body) = get(addr, Some(HUD_TOKEN), "/v1/hud?rev=3");
+        assert_eq!((status, body.as_str()), (204, ""));
+    }
+
+    #[test]
+    fn the_hook_token_is_refused_on_the_hud_route() {
+        let (_remote, addr) = listen_hud();
+        assert_eq!(get(addr, Some(TOKEN), "/v1/hud?rev=0").0, 401);
+        assert_eq!(get(addr, None, "/v1/hud?rev=0").0, 401);
+    }
+
+    #[test]
+    fn the_hud_token_is_refused_on_the_hook_route() {
+        let (_remote, addr) = listen_hud();
+        let (status, _) = post(addr, Some(HUD_TOKEN), "/v1/hook?agent=claude", STOP);
+        assert_eq!(status, 401);
+    }
+
+    #[test]
+    fn the_hud_route_is_not_found_while_the_hud_is_off() {
+        let (_remote, addr, _) = listen("");
+        assert_eq!(get(addr, Some(TOKEN), "/v1/hud?rev=0").0, 404);
+    }
+
+    #[rstest::rstest]
+    #[case::not_a_number("/v1/hud?rev=x")]
+    #[case::unknown_parameter("/v1/hud?rev=1&x=2")]
+    fn a_malformed_hud_poll_is_refused(#[case] target: &str) {
+        let (_remote, addr) = listen_hud();
+        assert_eq!(get(addr, Some(HUD_TOKEN), target).0, 400);
+    }
+
+    #[test]
+    fn a_hud_with_nothing_fresh_to_show_is_unavailable() {
+        let (context, _) = context("");
+        let mut context = Arc::into_inner(context).unwrap();
+        context.hud_token = Some(HUD_TOKEN.into());
+        context.hud = Some(Arc::new(|| None));
+        let (_remote, addr) = start(Arc::new(context));
+        assert_eq!(get(addr, Some(HUD_TOKEN), "/v1/hud?rev=0").0, 503);
+    }
+
+    #[test]
+    fn a_hud_post_is_not_allowed() {
+        let (_remote, addr) = listen_hud();
+        assert_eq!(post(addr, Some(HUD_TOKEN), "/v1/hud", b"{}").0, 405);
     }
 
     fn post(addr: SocketAddr, token: Option<&str>, target: &str, body: &[u8]) -> (u16, String) {
@@ -614,6 +827,17 @@ mod tests {
             .map_or("", |(_, b)| b)
             .to_owned();
         (status, body)
+    }
+
+    fn start(context: Arc<Context>) -> (Remote, SocketAddr) {
+        let remote = Remote::start("127.0.0.1:0".parse().unwrap(), context);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while remote.local_addr().is_none() {
+            assert!(Instant::now() < deadline, "the listener did not start");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let addr = remote.local_addr().unwrap();
+        (remote, addr)
     }
 
     fn listen(config: &str) -> (Remote, SocketAddr, Arc<Mutex<Vec<Request>>>) {

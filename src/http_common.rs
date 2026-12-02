@@ -91,8 +91,8 @@ pub fn post_at(
     crate::https::request_at(Some(body), secure, host, port, path, headers, timeout)
 }
 
-/// `get` with an explicit scheme and port; plain HTTP exists only so tests can use a
-/// loopback endpoint.
+/// `get` with an explicit scheme and port. Plain HTTP serves loopback tests and the HUD relay,
+/// which polls another aHerald's listener (it has no TLS).
 pub fn get_at(
     secure: bool,
     host: &str,

@@ -10,6 +10,148 @@ pub fn remote_info(cli: &Cli) -> Result<(), String> {
     Ok(())
 }
 
+/// `--hud-provision`: the Wi-Fi network, typed by the user, and this computer's HUD address and
+/// token, sent to the device on `[hud] serial_port`.
+pub fn hud_provision(cli: &Cli) -> Result<(), String> {
+    use aherald::hud_provision::{ANSWER_TIMEOUT, Outcome, Provision, run};
+    use std::io::IsTerminal;
+    let path = config_path(cli)?;
+    let config = aherald::config::Config::load(&path, cli.config.is_some())?;
+    if !std::io::stdin().is_terminal() {
+        return Err("--hud-provision requires an interactive terminal".into());
+    }
+    let port = config
+        .hud
+        .serial_port
+        .clone()
+        .ok_or("set [hud] serial_port in config.toml to the device's port first")?;
+    let directory = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let token = aherald::remote::load_or_create_hud_token(directory)?;
+    let suggested = config
+        .remote
+        .socket_addr()
+        .ok()
+        .filter(|addr| !addr.ip().is_loopback() && !addr.ip().is_unspecified())
+        .map(|addr| format!("http://{addr}"));
+    if !(config.hud.enabled && config.remote.enabled) {
+        eprintln!(
+            "Note: the device polls GET /v1/hud, which answers only with [hud] and [remote] enabled."
+        );
+    }
+    let ssid = prompt("Wi-Fi name: ")?;
+    // Moved, not copied, into the zeroing buffer of `Provision`.
+    let psk = prompt_hidden("Wi-Fi password (empty for an open network): ")?;
+    let url = match &suggested {
+        Some(url) => {
+            let typed = prompt(&format!("Address the device polls [{url}]: "))?;
+            if typed.is_empty() { url.clone() } else { typed }
+        }
+        None => prompt("Address the device polls (http://THIS-COMPUTER:PORT): ")?,
+    };
+    let provision = Provision::new(&ssid, psk, &url, &token)?;
+    println!("Sending to {port}…");
+    match run(&port, &provision, ANSWER_TIMEOUT)? {
+        Outcome::Provisioned => {
+            println!("The device accepted the settings.");
+            Ok(())
+        }
+        Outcome::Refused => Err("the device refused the settings; see its screen".into()),
+        Outcome::NoAnswer => Err(format!(
+            "the device on {port} did not answer within {} seconds; check that it runs the aHerald HUD firmware",
+            ANSWER_TIMEOUT.as_secs()
+        )),
+    }
+}
+
+fn prompt(text: &str) -> Result<String, String> {
+    use std::io::Write;
+    print!("{text}");
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    if std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?
+        == 0
+    {
+        return Err("cancelled: input closed".into());
+    }
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// A line typed without echo; the echo comes back even when reading fails.
+fn prompt_hidden(text: &str) -> Result<String, String> {
+    let _quiet = NoEcho::new()?;
+    let line = prompt(text);
+    println!();
+    line
+}
+
+#[cfg(unix)]
+struct NoEcho(libc::termios);
+
+#[cfg(unix)]
+impl NoEcho {
+    fn new() -> Result<Self, String> {
+        // SAFETY: `termios` is plain data filled by `tcgetattr`; both calls get stdin and live
+        // pointers.
+        unsafe {
+            let mut termios: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(libc::STDIN_FILENO, &mut termios) != 0 {
+                return Err("cannot turn off the terminal echo".into());
+            }
+            let saved = termios;
+            termios.c_lflag &= !libc::ECHO;
+            termios.c_lflag |= libc::ECHONL;
+            if libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &termios) != 0 {
+                return Err("cannot turn off the terminal echo".into());
+            }
+            Ok(Self(saved))
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for NoEcho {
+    fn drop(&mut self) {
+        // SAFETY: restores the settings read in `new` on stdin.
+        unsafe {
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0);
+        }
+    }
+}
+
+#[cfg(windows)]
+struct NoEcho(windows::Win32::System::Console::CONSOLE_MODE);
+
+#[cfg(windows)]
+impl NoEcho {
+    fn new() -> Result<Self, String> {
+        use windows::Win32::System::Console::*;
+        // SAFETY: the standard input handle is owned by the process; the mode is a live local.
+        unsafe {
+            let input = GetStdHandle(STD_INPUT_HANDLE).map_err(|_| "cannot reach the console")?;
+            let mut mode = CONSOLE_MODE::default();
+            GetConsoleMode(input, &mut mode).map_err(|_| "cannot turn off the console echo")?;
+            SetConsoleMode(input, mode & !ENABLE_ECHO_INPUT)
+                .map_err(|_| "cannot turn off the console echo")?;
+            Ok(Self(mode))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NoEcho {
+    fn drop(&mut self) {
+        use windows::Win32::System::Console::*;
+        // SAFETY: restores the mode read in `new` on the process's standard input.
+        unsafe {
+            if let Ok(input) = GetStdHandle(STD_INPUT_HANDLE) {
+                let _ = SetConsoleMode(input, self.0);
+            }
+        }
+    }
+}
+
 /// `--perf-report`: the timings of the debug log.
 pub fn perf_report(cli: &Cli) -> Result<(), String> {
     let path = config_path(cli)?;

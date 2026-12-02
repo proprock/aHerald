@@ -1,7 +1,10 @@
-# aHerald HUD protocol v1 — draft (AH-323)
+# aHerald HUD protocol v1
 
-Status: **draft**, nothing implemented. AH-324 freezes it, with fixtures, when the model lands. The
-background is in [hud-sticky-research.md](hud-sticky-research.md).
+The wire format between aHerald and a desk HUD device such as the reTerminal Sticky. The snapshot
+is built by `src/hud.rs` (AH-324). The transports are added by AH-325 (USB serial), AH-326
+(`GET /v1/hud`), AH-327 (provisioning) and AH-328 (relay). Sample snapshots for device tests are in
+[`tests/fixtures/hud/`](../tests/fixtures/hud/); aHerald's tests check that each one parses and stays
+within the size cap. Background: [notes/hud-sticky-research.md](notes/hud-sticky-research.md).
 
 The protocol carries one read-only snapshot of aHerald's state to a desk device. The device can only
 announce itself and read. It can never answer an agent, dismiss a card or send a command.
@@ -35,14 +38,15 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `stale_after` | Seconds. With no snapshot or heartbeat for that long, the device shows its data as stale. |
 | `sessions[].id` | 8 hex digits: a hash of the session id under a per-resident random salt. Never the raw id. |
 | `sessions[].harness` | `claude`, `codex`, `opencode`, `pi`, `goose`, `crush` or `other`. |
-| `sessions[].label` | Optional, at most 40 characters: the folder name only with `include_folder = true`, the session name only with `include_session_name = true` (the same switches as forwarding). |
-| `sessions[].state` | `working`, `needs_you` (permission or input wait), `done` (turn ended) or `idle`. |
+| `sessions[].label` | Optional, at most 40 characters, control and bidirectional-override characters removed. With `[hud] include_session_name = true`, the known session name; else with `[hud] include_folder = true`, the folder name; otherwise absent. |
+| `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
-| `usage.<agent>.<window>` | `used` in whole percent, 0–100; `resets` in Unix seconds. A window aHerald does not know is absent. An agent with no quota source is absent. |
+| `more` | Present only when sessions were dropped to keep the size cap: how many. |
+| `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent; an agent with no quota is absent. |
 
-A sender keeps the snapshot within 2048 bytes: it orders sessions `needs_you`, `working`, `done`, `idle`,
-then by most recent `since`, and drops sessions from the end. The number dropped goes in
-`"more": <n>`.
+Sessions are ordered `needs_you`, `working`, `done`, `idle`, then by the most recent `since`. To stay
+within 2048 bytes the sender drops sessions from the end and counts them in `more`. aHerald remembers at
+most 32 sessions and forgets the one with the oldest `since` first.
 
 ## USB serial
 
@@ -50,7 +54,7 @@ then by most recent `since`, and drops sessions from the end. The number dropped
 - One frame per line: `AHUD1 <crc32> <json>\n`. `<crc32>` is the IEEE CRC-32 of the JSON bytes, as 8
   lowercase hex digits. A frame whose CRC or JSON fails is dropped. Lines without the `AHUD1 ` prefix
   are the device's log and are ignored.
-- Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":480,"h":800}}` at boot, and
+- Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot.
 - Host to device:
   - the snapshot on every change of `rev`;
@@ -71,7 +75,7 @@ Authorization: Bearer <hud-token>
 | `204` | Nothing changed; it also counts as a heartbeat |
 | `401` | Missing or wrong token, compared in constant time. The device stops and shows "re-provision". |
 | `404` | `[hud]` is off |
-| `503` | Too many connections; retry after the poll interval |
+| `503` | Too many connections, or a relay whose upstream went quiet; retry after the poll interval |
 
 - `hud-token` is separate from the hook token (`remote-token`). It is valid only for `GET /v1/hud`, and
   the hook token is not valid there.
@@ -81,10 +85,19 @@ Authorization: Bearer <hud-token>
 
 ## Relay
 
-A relaying aHerald polls `GET /v1/hud` on its `upstream` with that host's `hud-token`. It passes the
-snapshot on unchanged except for `rev`, which it numbers itself. It serves the result over USB and its
-own `/v1/hud`. When the upstream is unreachable it keeps serving the last snapshot, so `stale_after`
-marks it stale on the device.
+A relaying aHerald polls `GET /v1/hud` on its `upstream` every 10 s (5 s timeout) with that host's
+`hud-token`. It passes the snapshot on unchanged except for:
+
+- `rev`, which it numbers itself (it changes only when the content does);
+- `now`, which is the upstream's clock moved on by the time passed since the reply, so `since` and
+  `resets` stay consistent across hosts with different clocks.
+
+It serves the result over USB and its own `/v1/hud`, and shows no local sessions. A reply over 2048
+bytes, of another `v` or not JSON is refused and the last snapshot kept.
+
+When the upstream stops answering, the relay keeps serving the last snapshot until `stale_after`
+seconds have passed since the upstream last confirmed it (`200` or `204`). After that it sends nothing
+over USB, not even a heartbeat, and answers `503` on `/v1/hud`, so the device marks its data stale.
 
 ## Provisioning (cable only)
 
@@ -94,3 +107,8 @@ marks it stale on the device.
 - The device stores the values in NVS and replies `{"provisioned":true}` or
   `{"provisioned":false,"reason":"…"}`.
 - The device never accepts this record over Wi-Fi.
+- aHerald checks the values before sending: SSID 1–32 bytes; password empty (open network) or 8–63
+  characters; `url` is `http://HOST:PORT`, not loopback; token 64 hex characters. It waits 15 s for the
+  answer.
+- The port is opened exclusively, so a running resident that holds it must be stopped first
+  (`aherald --quit`).

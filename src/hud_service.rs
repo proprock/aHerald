@@ -1,0 +1,432 @@
+//! The desk HUD in a resident: a [`Hub`] holds the [`crate::hud::Model`], takes events and quota
+//! without blocking, and a worker thread sends the snapshot over the serial port when it changes,
+//! when the device says hello and as a heartbeat. With no port it sleeps until something changes.
+use crate::{
+    agent::Agent,
+    events::Event,
+    hud::{Labels, Model, Snapshot},
+    hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
+    hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
+    serial::{Port, Ready, Waker},
+    usage::Bucket,
+};
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+/// How long one frame may take to write before the port is taken for gone.
+const WRITE_LIMIT: Duration = Duration::from_secs(1);
+
+/// How often an unchanged snapshot is confirmed with a heartbeat.
+pub const HEARTBEAT: Duration = Duration::from_secs(20);
+
+/// Finds a session's name: `(harness, session id)`, called on the worker thread.
+pub type Names = Box<dyn Fn(&str, &str) -> Option<String> + Send>;
+
+pub struct Settings {
+    /// The device's serial port; none, no serial link.
+    pub serial_port: Option<String>,
+    pub labels: Labels,
+    pub heartbeat: Duration,
+    /// How soon a port that failed to open is tried again, at the next change after it.
+    pub retry: Duration,
+    pub names: Names,
+    /// Shows a problem the user must fix (a port that cannot be opened).
+    pub notice: Box<dyn Fn(&str) + Send>,
+    /// Relay mode: show this upstream's snapshot instead of local events.
+    pub upstream: Option<crate::hud_relay::Upstream>,
+}
+
+struct Shared {
+    model: Mutex<Model>,
+    /// Relay mode: the upstream's snapshot, shown instead of the model's.
+    relay: Option<Mutex<Relay>>,
+    /// The relay's last poll result, not yet reported by the worker (which owns the notice).
+    relay_result: Mutex<Option<Result<(), String>>>,
+    /// `None` only when the OS refused one; then there is no worker to wake.
+    waker: Option<Waker>,
+    stop: AtomicBool,
+}
+
+pub struct Hub {
+    shared: Arc<Shared>,
+    worker: Option<JoinHandle<()>>,
+    poller: Option<(Arc<Waker>, JoinHandle<()>)>,
+}
+
+impl Shared {
+    fn wake(&self) {
+        if let Some(waker) = &self.waker {
+            waker.wake();
+        }
+    }
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    /// What the device is shown now: the relay's snapshot while it is fresh, else the model's.
+    fn current(&self) -> Option<Snapshot> {
+        let now = unix_now();
+        match &self.relay {
+            Some(relay) => lock(relay).snapshot(now),
+            None => Some(lock(&self.model).snapshot(now)),
+        }
+    }
+}
+
+impl Hub {
+    /// Starts the worker. A waker that cannot be made leaves the hub without a serial link; the
+    /// snapshot is still kept.
+    pub fn start(mut settings: Settings) -> Self {
+        let upstream = settings.upstream.take();
+        let waker = match Waker::new() {
+            Ok(waker) => Some(waker),
+            Err(error) => {
+                (settings.notice)(&format!("HUD: cannot start the serial link ({error})"));
+                None
+            }
+        };
+        let shared = Arc::new(Shared {
+            model: Mutex::new(Model::new(settings.labels)),
+            relay: upstream.is_some().then(|| Mutex::new(Relay::new())),
+            relay_result: Mutex::new(None),
+            waker,
+            stop: AtomicBool::new(false),
+        });
+        let poller = upstream.and_then(|upstream| {
+            let wake = match Waker::new() {
+                Ok(waker) => Arc::new(waker),
+                Err(error) => {
+                    (settings.notice)(&format!("HUD relay: cannot start ({error})"));
+                    return None;
+                }
+            };
+            let (shared, own) = (shared.clone(), wake.clone());
+            Some((
+                wake,
+                std::thread::spawn(move || relay(&shared, &upstream, &own)),
+            ))
+        });
+        let worker = shared.waker.is_some().then(|| {
+            let shared = shared.clone();
+            std::thread::spawn(move || work(&shared, settings))
+        });
+        Self {
+            shared,
+            worker,
+            poller,
+        }
+    }
+
+    /// Takes a resident event; never blocks on I/O.
+    pub fn observe(&self, event: &Event) {
+        if self.shared.relay.is_some() {
+            return;
+        }
+        lock(&self.shared.model).observe(event, unix_now());
+        self.shared.wake();
+    }
+
+    /// Takes an agent's quota; never blocks on I/O.
+    pub fn usage(&self, agent: Agent, bucket: Option<&Bucket>) {
+        if self.shared.relay.is_some() {
+            return;
+        }
+        lock(&self.shared.model).set_quota(agent, bucket);
+        self.shared.wake();
+    }
+
+    /// The current snapshot; `None` while a relay has none that is fresh.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        self.shared.current()
+    }
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Release);
+        self.shared.wake();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        if let Some((waker, poller)) = self.poller.take() {
+            waker.wake();
+            let _ = poller.join();
+        }
+    }
+}
+
+fn unix_now() -> i64 {
+    crate::usage_service::unix_now()
+}
+
+/// The worker: opens the port when there is something to send, sends what changed, answers a
+/// hello, confirms an unchanged snapshot with a heartbeat, and drops the port on an error.
+fn work(shared: &Shared, settings: Settings) {
+    let Some(waker) = shared.waker.as_ref() else {
+        return;
+    };
+    let Some(path) = settings.serial_port.as_deref() else {
+        // No serial link: only the names of new sessions, for `GET /v1/hud`.
+        let mut relay_reported = None;
+        while !shared.stop.load(Ordering::Acquire) {
+            resolve_names(shared, &settings);
+            report_relay(shared, &settings, &mut relay_reported);
+            waker.wait(None);
+        }
+        return;
+    };
+    let mut port: Option<Port> = None;
+    let mut last_try: Option<Instant> = None;
+    let mut reported: Option<String> = None;
+    // Once the device was there, a port that is gone is a device unplugged, not a mistake.
+    let mut opened_once = false;
+    let mut sent: Option<u64> = None;
+    let mut last_send = Instant::now();
+    let mut hello = false;
+    let mut lines = Lines::default();
+    let mut buffer = [0u8; 512];
+    let mut relay_reported = None;
+    while !shared.stop.load(Ordering::Acquire) {
+        resolve_names(shared, &settings);
+        report_relay(shared, &settings, &mut relay_reported);
+        let Some(open) = port.as_mut() else {
+            let due = last_try.map_or(Duration::ZERO, |t| {
+                settings.retry.saturating_sub(t.elapsed())
+            });
+            if !due.is_zero() {
+                waker.wait(Some(due));
+                continue;
+            }
+            last_try = Some(Instant::now());
+            match Port::open(path) {
+                Ok(opened) => {
+                    crate::notice::report_changed_with(&settings.notice, &mut reported, Ok(()));
+                    opened_once = true;
+                    port = Some(opened);
+                    (sent, hello, lines) = (None, false, Lines::default());
+                }
+                Err(error) => {
+                    if !opened_once {
+                        let text = format!("HUD: cannot open the serial port {path} ({error})");
+                        crate::notice::report_changed_with(
+                            &settings.notice,
+                            &mut reported,
+                            Err(text),
+                        );
+                    }
+                    // Try again at the next change, not on a timer.
+                    waker.wait(None);
+                }
+            }
+            continue;
+        };
+        // A relay with nothing fresh sends nothing, not even a heartbeat, so the device goes stale.
+        let snapshot = shared.current();
+        let frame = snapshot.as_ref().and_then(|snapshot| {
+            if hello || sent != Some(snapshot.rev) {
+                Some(snapshot_frame(snapshot))
+            } else if last_send.elapsed() >= settings.heartbeat {
+                Some(heartbeat_frame(snapshot.now))
+            } else {
+                None
+            }
+        });
+        if let (Some(frame), Some(snapshot)) = (frame, &snapshot) {
+            if open.write_all(frame.as_bytes(), WRITE_LIMIT).is_err() {
+                port = None;
+                continue;
+            }
+            (sent, hello, last_send) = (Some(snapshot.rev), false, Instant::now());
+        }
+        let wait = settings.heartbeat.saturating_sub(last_send.elapsed());
+        match open.wait(waker, wait) {
+            Ok(Ready::Readable) => loop {
+                match open.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        for line in lines.push(&buffer[..n]) {
+                            hello |= parse_line(&line) == Some(Incoming::Hello);
+                        }
+                    }
+                    Err(_) => {
+                        port = None;
+                        break;
+                    }
+                }
+            },
+            Ok(Ready::Woken | Ready::Timeout) => {}
+            Err(_) => port = None,
+        }
+    }
+}
+
+/// Polls the upstream until the hub stops, waking the worker after each poll.
+fn relay(shared: &Shared, upstream: &Upstream, own: &Waker) {
+    let Some(relay) = &shared.relay else {
+        return;
+    };
+    while !shared.stop.load(Ordering::Acquire) {
+        // The poll runs on a copy outside the lock, so readers never wait for the network; this
+        // thread is the only writer.
+        let mut copy = lock(relay).clone();
+        let result = poll(upstream, &mut copy, unix_now(), POLL_TIMEOUT);
+        *lock(relay) = copy;
+        let report = match &result {
+            Ok(()) => Some(Ok(())),
+            Err(error) => error.notice().map(Err),
+        };
+        if let Some(report) = report {
+            *lock(&shared.relay_result) = Some(report);
+        }
+        shared.wake();
+        own.wait(Some(POLL_INTERVAL));
+    }
+}
+
+/// Shows the relay's last problem once, from the worker that owns the notice.
+fn report_relay(shared: &Shared, settings: &Settings, reported: &mut Option<String>) {
+    if let Some(result) = lock(&shared.relay_result).take() {
+        crate::notice::report_changed_with(&settings.notice, reported, result);
+    }
+}
+
+/// Looks up the names of new sessions outside the model's lock.
+fn resolve_names(shared: &Shared, settings: &Settings) {
+    let pending = lock(&shared.model).pending_names();
+    for (harness, id) in pending {
+        if let Some(name) = (settings.names)(harness, &id) {
+            lock(&shared.model).set_name(harness, &id, Some(&name));
+        }
+    }
+}
+
+/// The resident's hub, while `[hud]` is on.
+static RUNNING: Mutex<Option<Hub>> = Mutex::new(None);
+/// The last quota of each agent, kept whether or not the HUD runs, so a hub started after the
+/// usage services published still shows it.
+static LAST_USAGE: Mutex<Vec<(Agent, Option<Bucket>)>> = Mutex::new(Vec::new());
+
+fn running() -> MutexGuard<'static, Option<Hub>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts the resident's HUD as configured, replacing one already running.
+pub fn start(config: &crate::config::Config) {
+    stop();
+    let hud = &config.hud;
+    if !hud.enabled {
+        return;
+    }
+    let codex = (hud.include_session_name && config.codex.session_names).then(|| {
+        crate::session_source::CodexNames::new(crate::app_server::StdioTransport::codex_controlled)
+    });
+    let names: Names = Box::new(move |harness, id| match harness {
+        "claude" => crate::session_source::claude_name(id),
+        "codex" => codex.as_ref()?.name(id),
+        _ => None,
+    });
+    let upstream = match relay_upstream(hud, |name| std::env::var(name).ok()) {
+        Ok(upstream) => upstream,
+        Err(error) => {
+            crate::notice::post(&format!("HUD relay: {error}"));
+            None
+        }
+    };
+    let hub = Hub::start(Settings {
+        serial_port: hud.serial_port.clone(),
+        labels: Labels {
+            folder: hud.include_folder,
+            session_name: hud.include_session_name,
+        },
+        heartbeat: HEARTBEAT,
+        retry: Duration::from_secs(5),
+        names,
+        notice: Box::new(crate::notice::post),
+        upstream,
+    });
+    for (agent, bucket) in LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        hub.usage(*agent, bucket.as_ref());
+    }
+    *running() = Some(hub);
+}
+
+/// The configured upstream with its token taken from the environment; the error names the
+/// variable, never its value.
+fn relay_upstream(
+    hud: &crate::config::Hud,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Option<Upstream>, String> {
+    let (Some(url), Some(token)) = (&hud.upstream, &hud.upstream_token) else {
+        return Ok(None);
+    };
+    let (token, _) = crate::template::expand_env(token, &env)?;
+    Upstream::new(url, token).map(Some)
+}
+
+/// Stops the resident's HUD; its worker ends within a moment.
+pub fn stop() {
+    let hub = running().take();
+    drop(hub);
+}
+
+/// Hands a resident event to the HUD, if it runs.
+pub fn observe(event: &Event) {
+    if let Some(hub) = running().as_ref() {
+        hub.observe(event);
+    }
+}
+
+/// Records an agent's quota and hands it to the HUD, if it runs.
+pub fn usage(agent: Agent, bucket: Option<&Bucket>) {
+    {
+        let mut last = LAST_USAGE.lock().unwrap_or_else(|e| e.into_inner());
+        last.retain(|(a, _)| *a != agent);
+        last.push((agent, bucket.cloned()));
+    }
+    if let Some(hub) = running().as_ref() {
+        hub.usage(agent, bucket);
+    }
+}
+
+/// The resident's current snapshot, if the HUD runs.
+pub fn snapshot() -> Option<Snapshot> {
+    running().as_ref().and_then(Hub::snapshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hud(token: &str) -> crate::config::Hud {
+        crate::config::Hud {
+            upstream: Some("http://10.0.0.5:47821".into()),
+            upstream_token: Some(token.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_upstream_token_comes_from_the_named_variable() {
+        let upstream = relay_upstream(&hud("${HUD_UP}"), |name| {
+            (name == "HUD_UP").then(|| "a".repeat(64))
+        });
+        assert!(matches!(upstream, Ok(Some(_))));
+    }
+
+    #[test]
+    fn a_missing_token_variable_is_named_in_the_error() {
+        let error = relay_upstream(&hud("${HUD_UP}"), |_| None)
+            .err()
+            .expect("an error");
+        assert!(error.contains("HUD_UP"), "{error}");
+    }
+}

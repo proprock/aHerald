@@ -24,6 +24,25 @@ pub struct Config {
     pub claude: Claude,
     pub forward: Forward,
     pub remote: Remote,
+    pub hud: Hud,
+}
+
+/// `[hud]`: the desk HUD device (`docs/hud-protocol.md`). Off by default.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hud {
+    pub enabled: bool,
+    /// The device's serial port: `COM5` on Windows, `/dev/ttyACM0` or `/dev/cu.usbserial-1110`
+    /// elsewhere. No port, no serial link.
+    pub serial_port: Option<String>,
+    /// Whether a session may be labelled with its folder name.
+    pub include_folder: bool,
+    /// Whether a session may be labelled with its known session name.
+    pub include_session_name: bool,
+    /// Relay mode: another aHerald's `[remote]` address, `http://HOST:PORT`.
+    pub upstream: Option<String>,
+    /// That host's HUD token, as `${NAME}` of an environment variable; never the token itself.
+    pub upstream_token: Option<String>,
 }
 
 /// `[remote]`: the listener that takes hook events from agents in containers and virtual
@@ -257,6 +276,7 @@ impl Default for Config {
             events: Events::default(),
             forward: Forward::default(),
             remote: Remote::default(),
+            hud: Hud::default(),
         }
     }
 }
@@ -902,6 +922,29 @@ impl Config {
     }
     fn validate(&self) -> Result<(), String> {
         self.remote.socket_addr()?;
+        if self.hud.serial_port.as_deref().is_some_and(|port| {
+            port.is_empty() || port.len() > 256 || port.chars().any(char::is_control)
+        }) {
+            return Err("invalid configuration: hud.serial_port must be a device name such as COM5 or /dev/ttyACM0".into());
+        }
+        match (&self.hud.upstream, &self.hud.upstream_token) {
+            (None, None) => {}
+            (Some(url), Some(token)) => {
+                crate::hud_relay::check_url(url)?;
+                let name = token
+                    .strip_prefix("${")
+                    .and_then(|rest| rest.strip_suffix('}'))
+                    .filter(|name| is_variable_name(name));
+                if name.is_none() {
+                    return Err("invalid configuration: hud.upstream_token must be ${NAME} of an environment variable that holds the token, not the token".into());
+                }
+            }
+            _ => {
+                return Err(
+                    "invalid configuration: hud.upstream and hud.upstream_token go together".into(),
+                );
+            }
+        }
         for sink in &self.forward.sinks {
             sink.validate()?;
         }

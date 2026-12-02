@@ -912,7 +912,7 @@ when convenient.
 ## Milestone 16 — Desk HUD on the reTerminal Sticky (2026-12-02)
 
 Research and the owner's decisions: [docs/notes/hud-sticky-research.md](docs/notes/hud-sticky-research.md).
-Draft wire format: [docs/notes/hud-protocol-v1.md](docs/notes/hud-protocol-v1.md). Agreed 2026-12-02:
+Wire format: [docs/hud-protocol.md](docs/hud-protocol.md). Agreed 2026-12-02:
 
 - The HUD builds on Seeed's MIT `OSHW-reTerminal-Sticky` components; no third-party Sticky firmware.
 - The firmware lives in a separate C++ (ESP-IDF) repository.
@@ -921,78 +921,6 @@ Draft wire format: [docs/notes/hud-protocol-v1.md](docs/notes/hud-protocol-v1.md
 Everything below is opt-in under `[hud]` and off by default. The device is read-only: no record answers
 an agent, dismisses a card or runs a command. Suggested order: AH-324, then AH-325 and AH-326, then
 AH-327, AH-328 and AH-329 when convenient.
-
-- [ ] **AH-324 — `hud` model and frozen protocol v1.**
-  Depends on nothing.
-  - Add a platform-independent module that builds the v1 snapshot from the resident's session events
-    and the existing Claude (statusLine or API) and Codex usage snapshots.
-  - Session ids are salted hashes; labels follow `include_folder` and `include_session_name`.
-  - `rev` changes only when the content changes; the snapshot keeps the 2048-byte cap and its order of
-    dropping.
-  - Freeze the draft into `docs/hud-protocol.md` with sanitized fixtures (`tests/fixtures/hud/`) that
-    the firmware repository can reuse.
-
-  Acceptance: unit tests, red first, for each state transition, the cap and `more`, unchanged `rev` on
-  a content-free update, labels absent without their opt-ins, and quota windows absent when unknown.
-  Fixtures round-trip.
-
-- [ ] **AH-325 — USB serial transport on Windows, macOS and Linux.**
-  Depends on AH-324.
-  - `[hud] serial_port`. Unix uses `termios` through `libc`; Windows uses the comm API through `windows`
-    with `Win32_Devices_Communication`. No new crate; if one turns out to be needed, ask first.
-  - 115200 8N1, DTR and RTS held low; `AHUD1 <crc32>` framing, heartbeat, and a snapshot after `hello`.
-  - A worker thread with a bounded queue and write deadlines, so hooks never wait.
-  - The port vanishing or reappearing is retried without a busy loop: an idle resident does not wake up
-    periodically while no device is attached.
-  - Docs: `docs/configuration.md`, `docs/privacy.md`, README and CHANGELOG.
-
-  Acceptance: framing and CRC unit tests; an integration test on a pseudo-terminal pair on Linux and
-  macOS; a Windows compile in CI. Hardware evidence goes to AH-331.
-
-- [ ] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
-  Depends on AH-324.
-  - Replies `200` with the snapshot, `204` when nothing changed, `401` for a wrong or missing token
-    (compared in constant time), and `404` with `[hud]` off.
-  - `hud-token` lives in an owner-only file beside `remote-token`. Neither token is accepted on the
-    other's route.
-  - Keep the 1 s deadline and the connection cap.
-  - `docs/privacy.md`: what a LAN bind exposes (session labels, the read-only token, no TLS) and how to
-    turn it off.
-
-  Acceptance: listener tests for each reply, token separation, oversized and stalled requests, and that
-  the hook route is unchanged.
-
-- [ ] **AH-327 — `aherald --hud-provision` over the cable.**
-  Depends on AH-325, and on AH-329 for the device side.
-  - The user types the SSID and password at a prompt; aHerald never reads saved networks or credential
-    stores.
-  - Sends the host URL and `hud-token` in the `provision` record; the device accepts it only over the
-    cable.
-  - The password is held in a zeroing buffer and never logged or echoed.
-
-  Acceptance: a test against a fake serial peer covering success, a refusal and a timeout. Redaction of
-  the password in errors is tested.
-
-- [ ] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
-  Depends on AH-325 and AH-326.
-  - One aHerald polls another's `/v1/hud` with that host's `hud-token` and serves the snapshot over USB
-    and its own `/v1/hud`, renumbering `rev`.
-  - Polls are bounded in size and time. While the upstream is unreachable, it keeps serving the last
-    snapshot.
-  - For the VPN + RDP case in the research note, section 4.
-
-  Acceptance: tests with a fake upstream for change, no change, unreachable, `401` and an oversized
-  reply.
-
-- [ ] **AH-329 — Sticky firmware in its own repository (external).**
-  Depends on AH-324.
-  - A new C++ ESP-IDF v5.4 repository on Seeed's MIT components and the `dashboard` layering.
-  - Pages: sessions, Claude and Codex quota with a local countdown, needs-you, and stale or no-link
-    states.
-  - USB first; Wi-Fi polling with light sleep; settings in NVS; a buzzer cue on `needs_you`.
-  - The repository's CI parses AH-324's fixtures. Record its URL and first release here.
-
-  Acceptance: the repository exists and builds in CI, and a fixture-driven host test renders each page.
 
 - [ ] **AH-330 — Hand check: USB HUD through RDP COM-port redirection.**
   Depends on AH-325 and AH-329.
@@ -1004,9 +932,21 @@ AH-327, AH-328 and AH-329 when convenient.
 
 - [ ] **AH-331 — Hand check: the Sticky over USB and Wi-Fi on each platform.**
   Depends on AH-325, AH-326, AH-327 and AH-329.
+  - Seen so far (2026-12-02, Ubuntu 22.04): the board enumerates as `1a86:55d3` (WCH CH343) on
+    `/dev/ttyACM0` with the in-kernel `cdc_acm` driver, no vendor driver.
   - On Windows, macOS and Linux: confirm the USB-serial chip and whether a driver is needed, provision
     over the cable, then run on Wi-Fi.
   - Check `needs_you` and `done` latency, stale handling after unplugging the network, and battery drain
     over 8 hours at the default poll interval.
 
   Acceptance: one line per OS with its version in `DONE.md`.
+
+- [ ] **AH-332 — Publish the HUD firmware to the Sticky Playground registry.**
+  Depends on AH-329 and AH-331.
+  - Add a `firmwares/aherald-hud/` source contribution, following the registry's
+    `docs/contributing-firmware.md`: `firmware.json` with `build.system: esp-idf`, `version: v5.4` and
+    `target: esp32s3`; a README; a real Sticky photo; and the physical-device test record from AH-331.
+  - This is an outward submission to Seeed: ask the owner before opening the pull request.
+
+  Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
+

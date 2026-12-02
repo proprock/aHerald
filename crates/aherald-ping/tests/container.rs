@@ -35,6 +35,8 @@ fn a_stop_from_a_container_reaches_the_host() {
         config: Config::parse("", Path::new(".")).unwrap(),
         token: TOKEN.into(),
         deliver,
+        hud_token: None,
+        hud: None,
     });
     let remote = Remote::start(format!("{BRIDGE}:0").parse().unwrap(), context);
     let deadline = Instant::now() + Duration::from_secs(5);

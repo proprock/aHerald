@@ -11,11 +11,25 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 ## [Unreleased]
 
 ### Added
+- Desk HUD over a serial port: with `[hud] enabled = true` and `serial_port`, the resident sends a
+  read-only snapshot of session states (working, needs you, done, idle) and Claude and Codex quota
+  to a display such as the reTerminal Sticky, as `AHUD1` frames when it changes, on the device's
+  hello and as a heartbeat. Session ids are hashed; folder and session-name labels are opt-in
+  (AH-324, AH-325).
+- With `[hud]` and `[remote]` on, a HUD device can poll `GET /v1/hud?rev=N` for the same snapshot
+  (`204` while unchanged). It uses its own read-only token (`hud-token`, printed by
+  `aherald --remote-info` as `AHERALD_HUD_TOKEN`), which opens nothing else (AH-326).
+- `aherald --hud-provision` gives a HUD device on the cable the Wi-Fi name and password you type, the
+  address to poll and the HUD token (AH-327).
+- `[hud] upstream` makes aHerald show another computer's HUD, for example a cloud workstation's over a
+  VPN, with that host's token from an environment variable (AH-328).
 - Messenger sinks can include the Codex or Claude session name with `include_session_name = true`.
   Named messages put the harness, optional location and session name above the event line.
   Templates can use `{session_name}` (AH-322).
 
 ### Fixed
+- The serial HUD no longer reopens its port after each message from the device on macOS and Linux
+  (AH-327).
 - The macOS resident no longer grows without bound: its event loop now drains an autorelease
   pool on every turn, so events, card frames and their layer backings are freed. Before, an
   animating card leaked about 40 MB per second and a resident left running for days could reach

@@ -870,3 +870,59 @@ fn the_example_configuration_equals_the_built_in_defaults() {
         "an absent file and an empty file must configure the same program"
     );
 }
+
+#[test]
+fn the_hud_is_off_by_default_with_no_port_and_no_labels() {
+    let hud = Config::parse("", &PathBuf::from(".")).unwrap().hud;
+    assert!(!hud.enabled);
+    assert_eq!(hud.serial_port, None);
+    assert!(!hud.include_folder);
+    assert!(!hud.include_session_name);
+}
+
+#[test]
+fn the_hud_settings_are_read() {
+    let text = "[hud]\nenabled = true\nserial_port = \"/dev/ttyACM0\"\ninclude_folder = true\ninclude_session_name = true\n";
+    let hud = Config::parse(text, &PathBuf::from(".")).unwrap().hud;
+    assert!(hud.enabled);
+    assert_eq!(hud.serial_port.as_deref(), Some("/dev/ttyACM0"));
+    assert!(hud.include_folder && hud.include_session_name);
+}
+
+#[rstest]
+#[case::empty("[hud]\nserial_port = \"\"\n")]
+#[case::control("[hud]\nserial_port = \"COM3\\u0007\"\n")]
+fn an_unusable_hud_serial_port_is_refused(#[case] text: &str) {
+    let error = Config::parse(text, &PathBuf::from(".")).unwrap_err();
+    assert!(
+        error.starts_with("invalid configuration: hud.serial_port"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_relay_upstream_is_read_with_its_token_variable() {
+    let text = "[hud]\nenabled = true\nupstream = \"http://10.0.0.5:47821\"\nupstream_token = \"${AHERALD_HUD_UPSTREAM_TOKEN}\"\n";
+    let hud = Config::parse(text, &PathBuf::from(".")).unwrap().hud;
+    assert_eq!(hud.upstream.as_deref(), Some("http://10.0.0.5:47821"));
+    assert_eq!(
+        hud.upstream_token.as_deref(),
+        Some("${AHERALD_HUD_UPSTREAM_TOKEN}")
+    );
+}
+
+#[rstest]
+#[case::no_token("[hud]\nupstream = \"http://10.0.0.5:47821\"\n")]
+#[case::literal_token(
+    "[hud]\nupstream = \"http://10.0.0.5:47821\"\nupstream_token = \"fedcba9876543210\"\n"
+)]
+#[case::token_without_upstream("[hud]\nupstream_token = \"${AHERALD_X}\"\n")]
+#[case::bad_address("[hud]\nupstream = \"10.0.0.5\"\nupstream_token = \"${AHERALD_X}\"\n")]
+fn an_unusable_relay_setting_is_refused_without_echoing_the_token(#[case] text: &str) {
+    let error = Config::parse(text, &PathBuf::from(".")).unwrap_err();
+    assert!(
+        error.starts_with("invalid configuration: hud.upstream"),
+        "{error}"
+    );
+    assert!(!error.contains("fedcba9876543210"), "{error}");
+}

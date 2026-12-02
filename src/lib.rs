@@ -27,6 +27,11 @@ pub mod forward;
 pub mod hook_setup;
 mod host_name;
 mod http_common;
+pub mod hud;
+pub mod hud_link;
+pub mod hud_provision;
+pub mod hud_relay;
+pub mod hud_service;
 pub mod ipc;
 pub mod notice;
 pub mod notification;
@@ -113,6 +118,12 @@ pub mod process_stats;
 #[cfg(windows)]
 #[path = "windows/resident.rs"]
 pub mod resident;
+#[cfg(windows)]
+#[path = "windows/serial.rs"]
+pub mod serial;
+#[cfg(unix)]
+#[path = "unix/serial.rs"]
+pub mod serial;
 #[cfg(windows)]
 #[path = "windows/tray.rs"]
 pub mod tray;

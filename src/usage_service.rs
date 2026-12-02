@@ -855,6 +855,7 @@ impl Service {
         let worker = enabled.then(|| {
             std::thread::spawn(move || {
                 let publish = |view: &View| {
+                    crate::hud_service::usage(agent, view.bucket());
                     if let Ok(mut state) = shared.lock() {
                         *state = view.clone();
                     } else {

@@ -3,11 +3,128 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-329 — Sticky firmware in its own repository (external).**
+  [proprock/aHerald-hud](https://github.com/proprock/aHerald-hud), pull request #1 (branch
+  `feature/AH-329-firmware`). It is C++ on ESP-IDF v5.4 for `esp32s3` and copies Seeed's MIT components
+  and board code from OSHW-reTerminal-Sticky at `53b67d8` (see its `NOTICE.md`), because the Playground
+  registry builds from self-contained source.
+  - Pages: needs-you with a beep on a new wait, sessions, and quota with a reset countdown. Further
+    screens: stale, waiting, token refused and update firmware.
+  - Links: USB on the CH343P bridge on UART0, and Wi-Fi polling of `GET /v1/hud` with light sleep on
+    battery. Settings are in NVS; a provisioning record is accepted over USB only.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**: `idf.py build` with ESP-IDF v5.4.2 had no warnings (app
+    0xff270 bytes, 32% of the partition free), and `make -C test/host test` passed 19 tests. The tests
+    parse the three fixtures and render every page.
+  - 2026-12-02, the pull request's CI passed (container `espressif/idf:v5.4.2`, host tests and
+    firmware build, 1 job).
+  - No release yet; publishing is AH-332. Hardware is **not checked** (AH-330, AH-331).
+
+- [x] **AH-328 — Relay mode for a HUD near a remote workstation (`[hud] upstream`).**
+  `[hud] upstream = "http://HOST:PORT"` and `upstream_token = "${NAME}"` make the hub poll that host's
+  `GET /v1/hud?rev=<its rev>` every 10 s (5 s timeout). The token comes only from the environment, and a
+  literal one is refused at load without being echoed. The hub shows the upstream's snapshot instead of
+  local events, numbering `rev` itself and moving the upstream clock on with local time.
+  - Replies over 2048 bytes, of another version or not JSON are refused, and the last snapshot is kept.
+  - While the upstream is quiet, the last snapshot is served until `stale_after`. After that the serial
+    link sends nothing (no heartbeat) and `/v1/hud` answers `503`, so the device goes stale. This settles
+    the spec's earlier wording: serving the last snapshot forever would never let the device go stale.
+  - A refused token or a bad reply is a card; an unreachable host is not.
+  - Docs: `docs/hud-protocol.md`, `docs/configuration.md`, `docs/privacy.md`, `config.example.toml`,
+    README and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - tests with a fake upstream for change, no change, unreachable, `401` and an oversized reply;
+    - pure tests: renumbering, clock, freshness and invalid replies;
+    - config, token-variable, `503` and serial-silence tests;
+    - full workspace suite: 1204 passed, 0 failed;
+    - fmt, clippy, doctests, and Windows and macOS cross-Clippy clean.
+  - Windows and macOS **compiled/tested in CI only**. The real VPN + RDP setup is a hand check (AH-330
+    covers the COM-redirection variant).
+
+- [x] **AH-327 — `aherald --hud-provision` over the cable.**
+  The command asks for the Wi-Fi name, the password (without echo) and the address to poll, suggested
+  from `[remote] bind`. It sends them with `hud-token` in the `provision` record to `[hud] serial_port`
+  and reports accepted, refused or no answer within 15 s.
+  - The values are checked first, and no error names a value.
+  - The password moves into a zeroing buffer, and so does the frame that carries it.
+  - The port is opened exclusively (`TIOCEXCL`; no sharing on Windows), so a running resident is
+    reported as holding it.
+  - Fixed on the way: with `VMIN=0` a tty answers an empty read with 0, which the worker took for a
+    hang-up and reopened the port after every hello. A hang-up is now `POLLHUP` from `poll`.
+  - Docs: `docs/hud-protocol.md`, `docs/configuration.md`, `docs/privacy.md`, `--help` and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - new tests, red first: record contents, field checks without echo, and success, refusal,
+      timeout, unopenable port and busy port against a pseudo-terminal peer;
+    - full workspace suite: 1180 passed, 0 failed;
+    - fmt, clippy and doctests clean;
+    - Windows and macOS cross-Clippy clean.
+  - Windows and macOS **compiled/tested in CI only**. The device side is AH-329, and the check on
+    hardware is AH-330.
+
+- [x] **AH-326 — `GET /v1/hud` and a read-only `hud-token` on the `[remote]` listener.**
+  With `[hud]` and `[remote]` on, `GET /v1/hud?rev=N` returns the snapshot as `application/json`, or
+  `204` when `N` is its revision. A wrong or missing token gets `401`, checked in constant time; the
+  HUD being off gets `404`, a POST `405`, and a malformed query `400`.
+  - The HUD's token lives in its own owner-only file `hud-token` and opens only this route; the hook
+    token is refused there, and the HUD token is refused on `/v1/hook`. `aherald --remote-info`
+    prints it as `AHERALD_HUD_TOKEN`.
+  - Token files share one loader. The 1 s deadline and the connection cap are unchanged.
+  - A hub without a serial port still looks up session names, so labels work on this route.
+  - Docs: `docs/configuration.md`, `docs/privacy.md`, README and CHANGELOG.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - eight new listener and hub tests, red first and then green, including token separation;
+    - an isolated resident with `[remote]` and `[hud]` answered `curl` with `200` and JSON, then
+      `204` at the current `rev`, and `401` for the hook token on `/v1/hud` and for the HUD token on
+      `/v1/hook`.
+  - Windows and macOS **compiled/tested in CI only**.
+
+- [x] **AH-325 — USB serial transport on Windows, macOS and Linux.**
+  `[hud]` (`enabled`, `serial_port`, `include_folder`, `include_session_name`; off by default) starts a
+  `Hub` in the resident (`src/hud_service.rs`). Its worker opens the port when there is something to
+  send. It writes `AHUD1 <crc32> <json>` frames (`src/hud_link.rs`) when the snapshot's revision
+  changes, when the device says hello, and as a 20 s heartbeat; otherwise it sleeps until woken.
+  - Ports: `src/unix/serial.rs` uses termios with poll and a self-pipe; `src/windows/serial.rs` uses
+    overlapped I/O with a wake event. Both run 115200 8N1 with DTR and RTS cleared. No new crate;
+    the `windows` crate gained `Win32_Devices_Communication`.
+  - Events reach the HUD through the shared `resident_request` path, so all three residents feed it,
+    activity included and whatever the card settings. The usage services hand over each published
+    quota, and a HUD started late gets the last one.
+  - A port that cannot be opened is one card; after the device was seen, a missing port counts as
+    unplugged.
+  - Docs: `docs/configuration.md`, `docs/privacy.md`, README, CHANGELOG and `config.example.toml`.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**:
+    - framing, config, model and resident-request tests, each red first and then green;
+    - `tests/hud_serial.rs` on a pseudo-terminal: change, hello, heartbeat, unopenable port, prompt
+      stop;
+    - fmt, workspace Clippy, all-targets tests (1155 passed), doctests and `remote_listener`;
+    - an isolated resident (cards and sound off) behind a pseudo-terminal "device" received
+      `working`, `needs_you`, `done`, the same `rev` again after a hello, and an empty list after
+      `SessionEnd`, from real `aherald --hook --agent claude` calls.
+  - macOS: the pseudo-terminal test is **compiled/tested in CI only**; a cross Clippy for
+    `aarch64-apple-darwin` passed locally.
+  - Windows **compiled/tested in CI only**: a cross Clippy for `x86_64-pc-windows-msvc` passed
+    locally, but the serial code has not run there.
+  - Hardware is AH-331.
+
+- [x] **AH-324 — `hud` model and frozen protocol v1.**
+  `src/hud.rs` builds the HUD snapshot from resident events and usage buckets. Activity is
+  `working`; permission and input waits are `needs_you`; a turn end, error or interrupt is `done`,
+  and reads `idle` after 10 minutes. A session end removes the session, and warnings and internal
+  sources change nothing. Session ids go out as 8-hex hashes under a per-process salt. Labels need
+  `include_session_name` or `include_folder`, and are cleaned and cut to 40 characters. Quota comes
+  from the primary and secondary windows. `rev` moves only when the content changes. The snapshot
+  stays within 2048 bytes and counts the sessions it dropped in `more`; at most 32 sessions are
+  remembered. The draft became `docs/hud-protocol.md`, and sample snapshots for the firmware are in
+  `tests/fixtures/hud/`.
+  - 2026-12-02, Ubuntu 22.04 **ran locally**: 19 tests in `tests/api/hud.rs`, red before the model
+    (15 failing) and green after. `cargo fmt --check`, workspace Clippy and the workspace
+    all-targets tests passed.
+  - Windows and macOS **compiled/tested in CI only** (pure module, no platform code).
+
 - [x] **AH-323 — Research a desk HUD on the reTerminal Sticky.**
   Studied Seeed's official MIT `OSHW-reTerminal-Sticky` components, the "token on the device" idea
   and the VPN + RDP case. The owner chose Seeed's components as the base, a separate C++ firmware
   repository, and USB plus Wi-Fi polling of aHerald. Deliverables:
-  `docs/notes/hud-sticky-research.md`, the draft `docs/notes/hud-protocol-v1.md`, and Milestone 16 (AH-324 to AH-331) in `TODO.md`.
+  `docs/notes/hud-sticky-research.md`, the draft `docs/notes/hud-protocol-v1.md` (now `docs/hud-protocol.md`), and Milestone 16 (AH-324 to AH-331) in `TODO.md`.
   - 2026-12-02, documentation only; no builds or tests were run (`AGENTS.md`). Sources are pinned by
     commit in the note.
 
