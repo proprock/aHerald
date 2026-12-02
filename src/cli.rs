@@ -14,6 +14,7 @@ pub enum Operation {
     Hook,
     Status,
     RemoteInfo,
+    HudProvision,
     Quit,
     Help,
     Version,
@@ -44,6 +45,7 @@ impl Operation {
             "--hook" => Self::Hook,
             "--status" => Self::Status,
             "--remote-info" => Self::RemoteInfo,
+            "--hud-provision" => Self::HudProvision,
             "--quit" => Self::Quit,
             "--help" => Self::Help,
             "--version" => Self::Version,
@@ -123,6 +125,9 @@ pub fn help() -> &'static str {
         "  --status | --quit               Ask the running resident for its state, or stop it.\n",
         "  --remote-info                   Print the endpoint and token an agent in a container or VM needs;\n",
         "                                  the resident listens only with [remote] enabled = true.\n",
+        "  --hud-provision                 Give the HUD device on [hud] serial_port the Wi-Fi network (typed\n",
+        "                                  at a prompt), the address to poll and the HUD token. Stop the\n",
+        "                                  resident first if it holds the port.\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -424,6 +429,7 @@ impl Cli {
                     | Operation::Version
                     | Operation::Demo
                     | Operation::RemoteInfo
+                    | Operation::HudProvision
             )
         ) && cli.mode.is_some()
         {

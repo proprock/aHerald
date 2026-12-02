@@ -50,6 +50,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         Some(Operation::InstallHooks | Operation::UninstallHooks) => setup::hooks(&cli),
         Some(Operation::RemoteInfo) => control::remote_info(&cli),
+        Some(Operation::HudProvision) => control::hud_provision(&cli),
         Some(Operation::PerfReport) => control::perf_report(&cli),
         Some(Operation::Status | Operation::Quit) => control::status_or_quit(&cli),
         Some(Operation::RawOutput) => control::raw_output(&cli),

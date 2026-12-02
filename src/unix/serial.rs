@@ -138,6 +138,10 @@ impl Port {
             {
                 return Err(last_error());
             }
+            // One holder at a time: a second open (another aHerald) fails with EBUSY.
+            if libc::ioctl(raw, libc::TIOCEXCL as _) != 0 {
+                return Err(last_error());
+            }
             let lines: libc::c_int = libc::TIOCM_DTR | libc::TIOCM_RTS;
             // A pseudo-terminal has no modem lines; that is not an error here.
             libc::ioctl(raw, libc::TIOCMBIC as _, &lines);
@@ -173,7 +177,8 @@ impl Port {
             waker.drain();
             return Ok(Ready::Woken);
         }
-        if fds[0].revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
+        // A device unplugged (or a pseudo-terminal whose other end closed) hangs up.
+        if fds[0].revents & (libc::POLLERR | libc::POLLNVAL | libc::POLLHUP) != 0 {
             return Err(io::Error::from(io::ErrorKind::BrokenPipe));
         }
         Ok(if fds[0].revents != 0 {
@@ -183,7 +188,8 @@ impl Port {
         })
     }
 
-    /// Reads what is there; `Ok(0)` when nothing is. A hang-up is an error.
+    /// Reads what is there; `Ok(0)` when nothing is. With `VMIN` and `VTIME` at zero a terminal
+    /// answers an empty read with 0, not EAGAIN, so a hang-up is found by [`Port::wait`] instead.
     pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         // SAFETY: reads at most `buffer.len()` bytes into the live buffer from the owned port.
         let n = unsafe {
@@ -193,11 +199,8 @@ impl Port {
                 buffer.len(),
             )
         };
-        if n > 0 {
+        if n >= 0 {
             return Ok(n as usize);
-        }
-        if n == 0 {
-            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
         }
         let error = last_error();
         match error.kind() {
