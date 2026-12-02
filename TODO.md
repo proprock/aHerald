@@ -960,15 +960,19 @@ AH-327, AH-328 and AH-329 when convenient.
   Acceptance: shared menu, effect, hub and route tests pass; the item works on Linux by hand; Windows
   and macOS are compiled and tested in CI.
 
-- [ ] **AH-334 — All of aHerald's quota on the HUD.**
-  Depends on AH-324. Owner's decision (2026-12-02): protocol v1 grows optional fields and the snapshot
-  cap becomes 4096 bytes, so firmware 0.1.0 keeps working and ignores them.
-  - Send what the tray's usage details show: every Codex bucket with its name, credits and balance,
-    extra usage and spend with their limit, reset credits, the plan, a reached limit and the Claude Fable
-    window.
-  - `docs/hud-protocol.md`, fixtures and `docs/privacy.md` (which fields leave the computer).
+- [ ] **AH-334 — The tray's quota line on the HUD.**
+  Depends on AH-324. Owner's decisions (2026-12-02): the HUD carries what the tray menu's usage line
+  shows (`View::compact`), not the details window; protocol v1 grows optional fields and keeps its
+  2048-byte cap, so firmware 0.1.0 keeps working and ignores them.
+  - `usage.<agent>.status` (`loading`, `unavailable`, `disabled`) when the quota is not current; the
+    agent stays listed without windows.
+  - `usage.<agent>.spend` for an account billed without windows: kind (`spend` or `extra`), plan, used,
+    limit, currency, percent; texts cut to 40 characters.
+  - Top-level `usage_display` (`remain` or `used`), from `[codex.usage] display`. It cannot go inside
+    `usage`: firmware 0.1.0 drops a snapshot whose `usage` holds anything but agent objects.
+  - `docs/hud-protocol.md`, fixtures and `docs/privacy.md`.
 
-  Acceptance: model tests for every field and the cap; the fixtures parse; the docs list each field.
+  Acceptance: model tests for each field and the cap; the fixtures parse; the docs list each field.
 
 - [ ] **AH-335 — Auto-rotate in the HUD firmware (aHerald-hud).**
   Depends on AH-329. Owner's decision (2026-12-02): all four orientations, landscape 800×480 and
@@ -979,9 +983,9 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: host tests for the orientation choice and both layouts; checked by hand on the Sticky.
 
-- [ ] **AH-336 — The full quota page in the HUD firmware (aHerald-hud).**
-  Depends on AH-334 and AH-335. Show every field AH-334 sends, in both orientations, and keep
-  showing firmware 0.1.0's two windows when only they come.
+- [ ] **AH-336 — The tray's quota line in the HUD firmware (aHerald-hud).**
+  Depends on AH-334 and AH-335. Show what AH-334 sends (status, spend line, remain or used), in both
+  orientations, and keep showing the two windows when only they come.
 
   Acceptance: host tests render the AH-334 fixtures; checked by hand on the Sticky.
 
