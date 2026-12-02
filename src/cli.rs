@@ -629,6 +629,7 @@ mod tests {
         ("--harness", &["--setup", "--harness", "codex"]),
         ("--help", &["--help"]),
         ("--hook", &["--hook"]),
+        ("--hud-provision", &["--hud-provision"]),
         (
             "--hooks-file",
             &["--install-hooks", "claude", "--hooks-file", "settings.json"],

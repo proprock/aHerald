@@ -18,6 +18,7 @@ mod config_preview;
 mod demo;
 mod hud;
 mod hud_link;
+mod hud_provision;
 mod installer_bridges;
 mod ipc;
 mod perf_artwork;

@@ -221,3 +221,69 @@ fn stopping_the_hub_ends_its_worker_promptly() {
     drop(hub);
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+mod provisioning {
+    use super::*;
+    use aherald::hud_provision::{Outcome, Provision, run};
+
+    const TOKEN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    const SECRET: &str = "very-secret-psk";
+
+    fn provision() -> Provision {
+        Provision::new("Net", SECRET.into(), "http://192.168.1.10:47821", TOKEN).unwrap()
+    }
+
+    /// Runs the provisioning against a device that answers with `answer` (or not at all).
+    fn against(answer: Option<&'static str>, timeout: Duration) -> Result<Outcome, String> {
+        let mut device = Device::new();
+        let path = device.path.clone();
+        let host = std::thread::spawn(move || run(&path, &provision(), timeout));
+        let got = device.next(WAIT).expect("the provisioning frame");
+        assert_eq!(got["provision"]["psk"], SECRET);
+        if let Some(answer) = answer {
+            device.send(answer);
+        }
+        host.join().unwrap()
+    }
+
+    #[test]
+    fn a_device_that_accepts_is_provisioned() {
+        let outcome = against(Some(r#"{"provisioned":true}"#), WAIT);
+        assert_eq!(outcome, Ok(Outcome::Provisioned));
+    }
+
+    #[test]
+    fn a_device_that_refuses_says_so() {
+        let outcome = against(Some(r#"{"provisioned":false,"reason":"no network"}"#), WAIT);
+        assert_eq!(outcome, Ok(Outcome::Refused));
+    }
+
+    #[test]
+    fn a_silent_device_times_out() {
+        let outcome = against(None, Duration::from_millis(300));
+        assert_eq!(outcome, Ok(Outcome::NoAnswer));
+    }
+
+    #[test]
+    fn a_port_that_cannot_be_opened_is_an_error_without_the_password() {
+        let error = run(
+            "/nonexistent/aherald-hud-test",
+            &provision(),
+            Duration::from_millis(100),
+        )
+        .unwrap_err();
+        assert!(error.contains("/nonexistent/aherald-hud-test"), "{error}");
+        assert!(!error.contains(SECRET), "{error}");
+    }
+
+    #[test]
+    fn a_port_already_held_is_refused_as_busy() {
+        let device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        std::thread::sleep(Duration::from_millis(200));
+        let error = run(&device.path, &provision(), Duration::from_millis(100)).unwrap_err();
+        assert!(error.contains("aherald --quit"), "{error}");
+    }
+}
