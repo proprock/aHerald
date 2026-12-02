@@ -94,6 +94,8 @@ struct Tracked {
     session_id: String,
     folder: Option<String>,
     name: Option<String>,
+    /// Whether the session was offered for a name lookup.
+    offered: bool,
     /// `Done` here may read `Idle` in a snapshot, by age.
     state: State,
     since: i64,
@@ -167,6 +169,7 @@ impl Model {
                     session_id: session_id.to_owned(),
                     folder: None,
                     name: None,
+                    offered: false,
                     state,
                     since: now,
                 });
@@ -197,7 +200,16 @@ impl Model {
     /// The sessions whose name was not looked up yet, as `(harness, session id)`, each once;
     /// nothing without the `session_name` label.
     pub fn pending_names(&mut self) -> Vec<(&'static str, String)> {
-        Vec::new()
+        if !self.labels.session_name {
+            return Vec::new();
+        }
+        self.sessions
+            .iter_mut()
+            .filter_map(|s| {
+                (!std::mem::replace(&mut s.offered, true))
+                    .then(|| (s.harness, s.session_id.clone()))
+            })
+            .collect()
     }
 
     /// Sets an agent's quota from its usage bucket: the primary window as the five-hour one and
@@ -320,17 +332,10 @@ fn window(w: &UsageWindow) -> Option<Window> {
     })
 }
 
-/// Drawable text: control and bidirectional-override characters dropped, whitespace folded,
-/// cut to [`MAX_LABEL_CHARS`].
+/// Drawable text, as session names are cleaned elsewhere, cut to [`MAX_LABEL_CHARS`].
 fn clean(text: &str) -> String {
-    let text: String = text
-        .chars()
-        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    crate::session_source::clean(text)
+        .unwrap_or_default()
         .chars()
         .take(MAX_LABEL_CHARS)
         .collect()
