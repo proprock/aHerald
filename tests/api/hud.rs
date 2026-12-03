@@ -519,6 +519,57 @@ fn a_hub_without_a_serial_port_still_looks_up_session_names() {
     assert_eq!(label.as_deref(), Some("Named"));
 }
 
+fn named_hub(names: aherald::hud_service::Names) -> aherald::hud_service::Hub {
+    use aherald::hud_service::{HEARTBEAT, Hub, Settings};
+    Hub::start(Settings {
+        serial_port: None,
+        labels: Labels {
+            folder: false,
+            session_name: true,
+        },
+        heartbeat: HEARTBEAT,
+        retry: std::time::Duration::from_secs(5),
+        names,
+        notice: Box::new(|_| {}),
+        upstream: None,
+    })
+}
+
+// AH-346: the name is looked up once, at a session's first event; a Claude name that a statusLine
+// report brings later must still reach the snapshot.
+#[test]
+fn a_name_reported_after_the_first_event_reaches_the_snapshot() {
+    let hub = named_hub(Box::new(|_, _| None));
+    hub.observe(&activity("s1"));
+    hub.session_name("claude", "s1", "Late name");
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("Late name")
+    );
+}
+
+// AH-346: renaming a session in Claude Code reaches the snapshot.
+#[test]
+fn a_renamed_session_shows_its_new_name() {
+    let hub = named_hub(Box::new(|_, _| Some("First".into())));
+    hub.observe(&activity("s1"));
+    // The worker looks the first name up; wait for it, bounded.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while hub.snapshot().unwrap().sessions[0].name.is_none() && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("First")
+    );
+    hub.session_name("claude", "s1", "Second");
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("Second")
+    );
+}
+
 #[test]
 fn a_relaying_hub_shows_the_upstream_snapshot_and_not_local_events() {
     use aherald::hud_service::{HEARTBEAT, Hub, Settings};

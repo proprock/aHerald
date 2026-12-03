@@ -149,6 +149,9 @@ impl Hub {
         self.shared.wake();
     }
 
+    /// Takes a session's name as its harness reported it (AH-346); stub until implemented.
+    pub fn session_name(&self, _harness: &str, _session_id: &str, _name: &str) {}
+
     /// Takes an agent's quota; never blocks on I/O.
     pub fn usage(&self, agent: Agent, view: Option<&View>) {
         if self.shared.relay.is_some() {
