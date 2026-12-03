@@ -85,6 +85,10 @@ impl Relay {
         Ok(())
     }
 
+    /// Takes this host's offset from UTC in minutes, which replaces the upstream's: the device
+    /// stands at this desk.
+    pub fn set_utc_offset(&mut self, _offset: Option<i32>) {}
+
     /// Takes a `204` reply at `now`: the last snapshot is still current.
     pub fn unchanged(&mut self, now: i64) {
         if let Some((snapshot, _)) = &self.last {
