@@ -980,8 +980,10 @@ AH-327, AH-328 and AH-329 when convenient.
   folder but never the session name, because it looked the name up once, at the session's first
   event, before any statusLine report. Now each statusLine report with a name hands it to the HUD,
   which wakes only for a change. Host tests: `a_name_reported_after_the_first_event_reaches_the_snapshot`,
-  `a_renamed_session_shows_its_new_name`. Remains: on the Sticky, a renamed Claude session shows its
-  new name within a statusLine refresh.
+  `a_renamed_session_shows_its_new_name`. Seen by the owner on 2026-12-03 on the Sticky over USB
+  (aHerald built from `3e7a12b` installed as `/usr/lib/aherald/aherald`, firmware `99f7a12`): the
+  name shows after a restart, and renaming the Claude session shows the new name at once. Remains:
+  the pull request's CI, then DONE.md.
 
 - [ ] **AH-345 — The HUD sends the session name and the folder apart.**
   Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages, which show
