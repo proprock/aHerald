@@ -39,6 +39,10 @@ pub struct Session {
     pub harness: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub state: State,
     pub since: i64,
 }
@@ -313,6 +317,8 @@ impl Model {
                     id: self.hash(t),
                     harness: t.harness.to_owned(),
                     label: self.label(t),
+                    name: None,
+                    folder: None,
                     state,
                     since,
                 }
