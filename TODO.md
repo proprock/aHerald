@@ -998,14 +998,3 @@ AH-327, AH-328 and AH-329 when convenient.
   path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
   for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
   the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
-
-- [ ] **AH-344 — The HUD snapshot carries the host's offset from UTC.**
-  Depends on AH-324 and AH-328. For the Sticky's Clock page (aHerald-hud HUD-013): the owner chose on
-  2026-12-03 that aHerald sends the offset, so the device follows the computer through daylight
-  saving without a setting of its own.
-  - Optional `utc_offset` in the snapshot: minutes east of UTC at `now`, from the same source as the
-    operational log's timestamps; a change is a new `rev`; a relay sends its own host's offset.
-  - `docs/hud-protocol.md` and the `sessions-and-quota` fixture carry it.
-
-  Acceptance: API tests for the field, its absence, a change as a new revision and the relay's own
-  offset; the full checks pass on the three platforms in CI.

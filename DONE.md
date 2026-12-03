@@ -3,6 +3,25 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-344 — The HUD snapshot carries the host's offset from UTC.**
+  For the Sticky's Clock page (aHerald-hud HUD-013). The owner chose on 2026-12-03 that aHerald sends
+  the offset, so the device follows the computer through daylight saving. Pull request #211
+  (`feature/AH-344-hud-utc-offset`).
+  - The optional `utc_offset` holds minutes east of UTC at `now`, daylight saving included. It comes
+    from the operational log's `local_offset_minutes()`, now `pub(crate)`.
+  - A change is a new `rev`. A relay sends its own host's offset, set by its poller.
+  - Firmware that does not know the field ignores it, so the protocol stays v1. `docs/hud-protocol.md`
+    and the `sessions-and-quota` fixture carry it.
+  - 2026-12-03 **ran locally** (Ubuntu 22.04): fmt, clippy, `cargo test --workspace --all-targets`
+    (1218 passed, 0 failed) and the doc tests. The two new tests failed on red (`348f1b4`) and pass
+    on green (`af82d2a`). The xvfb extras were not run: `xvfb-run` is not installed.
+  - CI on the pull request passed: build and test on windows-latest, macos-15 and ubuntu-22.04, MSRV
+    builds on all three, Format, CI gate. The package, workflow lint, dependency audit and
+    aherald-ping jobs were skipped as unaffected.
+  - 2026-12-03 **checked by hand on hardware** (reTerminal Sticky over USB, firmware HUD-013, Ubuntu
+    22.04): with aHerald 0.20.0 the Clock showed UTC (13:50 at 14:50 CET). With a release build of
+    this branch installed as `/usr/lib/aherald/aherald` it showed 14:53 UTC+1 at 14:53 CET.
+
 - [x] **AH-343 — Status bar icons like the stock Seeed firmware (aHerald-hud).**
   The owner asked for the stock layout: the link icon in the left corner of the title bar, the battery
   icon and charge percent in the right. Owner's choices: a white bar without the "aHerald" title, and
