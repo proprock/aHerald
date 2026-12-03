@@ -48,6 +48,7 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `usage.<agent>.status` | Optional: `loading`, `unavailable` or `disabled` while the quota is not current; absent when it is. Windows may then be absent. |
 | `usage.<agent>.spend` | Optional, for an account billed without windows: `kind` (`spend`, or `extra` for extra usage), `plan`, `used`, `limit` (texts as the service gives them, at most 40 characters), `currency` (optional) and `percent` (optional, two decimals at most). |
 | `usage_display` | Optional: `remain` or `used`, how the tray shows quota. `used` above is always the used part; a device showing `remain` subtracts it from 100. It sits outside `usage` because firmware 0.1.0 drops a snapshot whose `usage` holds anything but agent objects. |
+| `utc_offset` | Optional: the host's offset from UTC in minutes at `now`, daylight saving included (for example `60`, `-300`, `330`), for a device clock (AH-344). A change is a new `rev`. Absent from aHerald before it; a device then shows UTC. |
 
 Fields marked optional came after firmware 0.1.0, which ignores them; a device reads unknown fields
 as absent.
@@ -99,6 +100,8 @@ A relaying aHerald polls `GET /v1/hud` on its `upstream` every 10 s (5 s timeout
 - `rev`, which it numbers itself (it changes only when the content does);
 - `now`, which is the upstream's clock moved on by the time passed since the reply, so `since` and
   `resets` stay consistent across hosts with different clocks.
+- `utc_offset`, which is the relaying host's own: the device stands at its desk, not at the
+  upstream's.
 
 It serves the result over USB and its own `/v1/hud`, and shows no local sessions. A reply over 2048
 bytes, of another `v` or not JSON is refused and the last snapshot kept.
