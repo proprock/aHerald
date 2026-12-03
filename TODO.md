@@ -975,6 +975,14 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
+- [ ] **AH-346 — A Claude name reported later reaches the HUD.**
+  Found on the owner's Sticky on 2026-12-03 with AH-345: after aHerald restarted, the HUD showed the
+  folder but never the session name, because it looked the name up once, at the session's first
+  event, before any statusLine report. Now each statusLine report with a name hands it to the HUD,
+  which wakes only for a change. Host tests: `a_name_reported_after_the_first_event_reaches_the_snapshot`,
+  `a_renamed_session_shows_its_new_name`. Remains: on the Sticky, a renamed Claude session shows its
+  new name within a statusLine refresh.
+
 - [ ] **AH-345 — The HUD sends the session name and the folder apart.**
   Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages, which show
   both. `sessions[].name` (with `include_session_name`) and `sessions[].folder` (with `include_folder`)

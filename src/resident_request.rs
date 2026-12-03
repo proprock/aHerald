@@ -522,13 +522,20 @@ fn respond_with_focus(
                 report.context_tokens,
                 settings,
             );
-            crate::statusline::with_store(|store| {
+            let session_id = report.session_id.clone();
+            let name = crate::statusline::with_store(|store| {
                 let now = crate::usage_service::unix_now();
                 store.record(report, now);
                 if let Some(raw) = raw {
                     store.record_raw(raw, now);
                 }
+                store.name(&session_id).map(str::to_owned)
             });
+            // The HUD looked the name up at the session's first event; a later one or a rename
+            // reaches it here (AH-346).
+            if let Some(name) = name {
+                crate::hud_service::session_name("claude", &session_id, &name);
+            }
             if let Some(event) = warning {
                 deliver_warning(event, state, settings, now);
                 return (

@@ -222,15 +222,22 @@ impl Model {
         }
     }
 
-    /// Sets or clears the known name of a session, as `include_session_name` allows.
-    pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) {
-        if let Some(session) = self
+    /// Sets or clears the known name of a session, as `include_session_name` allows; returns
+    /// whether it changed.
+    pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) -> bool {
+        let Some(session) = self
             .sessions
             .iter_mut()
             .find(|s| s.harness == harness && s.session_id == session_id)
-        {
-            session.name = name.map(clean).filter(|n| !n.is_empty());
+        else {
+            return false;
+        };
+        let name = name.map(clean).filter(|n| !n.is_empty());
+        if session.name == name {
+            return false;
         }
+        session.name = name;
+        true
     }
 
     /// The sessions whose name was not looked up yet, as `(harness, session id)`, each once;
