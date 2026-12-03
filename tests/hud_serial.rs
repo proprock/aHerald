@@ -136,10 +136,19 @@ impl Device {
     }
 
     fn send(&self, json: &str) {
-        let bytes = frame(json);
-        // SAFETY: writes the live frame to the owned master.
-        let n = unsafe { libc::write(self.master.as_raw_fd(), bytes.as_ptr().cast(), bytes.len()) };
-        assert_eq!(n as usize, bytes.len());
+        self.send_line(&frame(json));
+    }
+
+    /// Writes a whole framed line, which may be longer than the pseudo-terminal's buffer.
+    fn send_line(&self, line: &str) {
+        let mut bytes = line.as_bytes();
+        while !bytes.is_empty() {
+            // SAFETY: writes from the live slice to the owned master.
+            let n =
+                unsafe { libc::write(self.master.as_raw_fd(), bytes.as_ptr().cast(), bytes.len()) };
+            assert!(n > 0, "cannot write to the pseudo-terminal");
+            bytes = &bytes[n as usize..];
+        }
     }
 }
 
@@ -389,4 +398,115 @@ fn a_relay_whose_upstream_went_quiet_stops_confirming_so_the_device_goes_stale()
     std::thread::sleep(Duration::from_millis(1300));
     while device.next(Duration::from_millis(50)).is_some() {}
     assert!(device.next(Duration::from_millis(600)).is_none());
+}
+
+/// AH-347: a screenshot of the device's screen, asked for through the hub that holds the port.
+mod screenshot {
+    use super::*;
+    use aherald::hud_shot::{Failure, Frame, Progress, reply_frames};
+
+    const CAPS: &str = r#"{"hello":{"fw":"0.3.0","proto":[1],"w":800,"h":480,"caps":["shot"]}}"#;
+
+    /// A hub on a device that has said `hello`, once the hub answered it.
+    fn hub_with(hello: &str) -> (Device, Hub) {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        device.send(hello);
+        device.snapshot(WAIT).expect("the snapshot after hello");
+        (device, hub)
+    }
+
+    /// The id of the next screenshot request the device gets, skipping other frames.
+    fn request(device: &mut Device) -> Option<u32> {
+        let deadline = Instant::now() + WAIT;
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            if let Some(id) = value.get("shot").and_then(serde_json::Value::as_u64) {
+                return u32::try_from(id).ok();
+            }
+        }
+        None
+    }
+
+    /// How the screenshot `id` ends, polled as the command line does.
+    fn outcome(hub: &Hub, id: u32, limit: Duration) -> Progress {
+        let deadline = Instant::now() + limit;
+        loop {
+            let progress = hub.shot(id);
+            if progress != Progress::Pending || Instant::now() > deadline {
+                return progress;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_screenshot_arrives_while_snapshots_keep_flowing() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_shot().expect("a screenshot starts");
+        assert_eq!(request(&mut device), Some(id));
+        // A portrait screen, as the device sends it when it stands upright.
+        let levels: Vec<u8> = (0..480u32 * 800)
+            .map(|i| (((i % 480) / 40 + (i / 480) / 40) % 4) as u8)
+            .collect();
+        let frame = Frame::from_levels(480, 800, &levels).unwrap();
+        let lines = reply_frames(id, &frame);
+        assert!(lines.len() > 1, "the test needs more than one chunk");
+        device.send_line(&lines[0]);
+        // An agent event in the middle of the transfer still reaches the device.
+        hub.observe(&activity("s2"));
+        device
+            .snapshot_with(2, WAIT)
+            .expect("a snapshot during the screenshot");
+        for line in &lines[1..] {
+            device.send_line(line);
+        }
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Done(frame));
+        assert_eq!(
+            hub.shot(id),
+            Progress::Failed(Failure::Lost),
+            "a finished screenshot is handed over once"
+        );
+    }
+
+    #[test]
+    fn one_screenshot_at_a_time_and_not_again_at_once() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_shot().expect("a screenshot starts");
+        assert_eq!(hub.start_shot(), Err(Failure::Busy));
+        assert_eq!(request(&mut device), Some(id));
+        device.send(&format!(r#"{{"shot":{{"id":{id},"error":"no_frame"}}}}"#));
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::NoFrame));
+        assert_eq!(hub.start_shot(), Err(Failure::TooSoon));
+    }
+
+    #[test]
+    fn a_device_whose_hello_does_not_name_screenshots_is_refused_at_once() {
+        let (_device, hub) = hub_with(r#"{"hello":{"fw":"0.2.0","proto":[1],"w":800,"h":480}}"#);
+        assert_eq!(hub.start_shot(), Err(Failure::TooOld));
+    }
+
+    #[test]
+    fn a_device_that_never_answers_times_out() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_shot().expect("a screenshot starts");
+        assert_eq!(request(&mut device), Some(id));
+        assert_eq!(
+            outcome(&hub, id, Duration::from_secs(6)),
+            Progress::Failed(Failure::Timeout)
+        );
+    }
+
+    #[test]
+    fn a_device_that_goes_away_loses_the_screenshot() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_shot().expect("a screenshot starts");
+        assert_eq!(request(&mut device), Some(id));
+        drop(device);
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Lost));
+    }
 }

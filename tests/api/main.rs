@@ -20,6 +20,7 @@ mod hud;
 mod hud_link;
 mod hud_provision;
 mod hud_relay;
+mod hud_shot;
 mod installer_bridges;
 mod ipc;
 mod perf_artwork;

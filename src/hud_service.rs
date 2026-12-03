@@ -7,6 +7,7 @@ use crate::{
     hud::{Labels, Model, Snapshot},
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
     hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
+    hud_shot::{Capture, Failure, MIN_INTERVAL, Progress, ShotReply, request_frame},
     serial::{Port, Ready, Waker},
     usage_service::View,
 };
@@ -53,6 +54,35 @@ struct Shared {
     stop: AtomicBool,
     /// Switched off from the tray: the port is closed and nothing is sent.
     paused: AtomicBool,
+    /// A serial port is configured.
+    has_port: bool,
+    /// The screenshot in flight or last finished (AH-347).
+    shot: Mutex<ShotSlot>,
+}
+
+/// The link's screenshot state, shared by the IPC thread that starts and collects a screenshot and
+/// the worker that sends the request and takes the reply.
+#[derive(Default)]
+struct ShotSlot {
+    /// The port is open.
+    open: bool,
+    /// Whether the device's last hello since the port opened named screenshots; `None` before one.
+    capable: Option<bool>,
+    last_id: u32,
+    last_start: Option<Instant>,
+    state: ShotState,
+}
+
+#[derive(Default)]
+enum ShotState {
+    #[default]
+    Idle,
+    /// Asked for; the worker has not sent the request yet.
+    Wanted(Capture),
+    /// The request is sent; the reply is being put together.
+    Waiting(Capture),
+    /// Done or failed, until collected.
+    Finished(u32, Progress),
 }
 
 pub struct Hub {
@@ -114,6 +144,8 @@ impl Hub {
             waker,
             stop: AtomicBool::new(false),
             paused: AtomicBool::new(false),
+            has_port: settings.serial_port.is_some(),
+            shot: Mutex::new(ShotSlot::default()),
         });
         let poller = upstream.and_then(|upstream| {
             let wake = match Waker::new() {
@@ -191,6 +223,77 @@ impl Hub {
     pub fn paused(&self) -> bool {
         self.shared.paused.load(Ordering::Acquire)
     }
+
+    /// Asks the device on the cable for its screen (AH-347); never blocks on I/O. Returns the id to
+    /// collect it with [`Hub::shot`], or why it cannot be taken now.
+    pub fn start_shot(&self) -> Result<u32, Failure> {
+        Err(Failure::Off)
+}
+
+    /// Where the screenshot `id` stands; a finished one is handed over once.
+    pub fn shot(&self, id: u32) -> Progress {
+        let _ = id;
+        Progress::Failed(Failure::Lost)
+}
+}
+
+impl Shared {
+    /// Notes whether the port is open; a screenshot in flight on a port that went away is lost.
+    fn link_open(&self, open: bool) {
+        let mut slot = lock(&self.shot);
+        if slot.open == open {
+            return;
+        }
+        slot.open = open;
+        slot.capable = None;
+        if !open {
+            let id = match &slot.state {
+                ShotState::Wanted(capture) | ShotState::Waiting(capture) => Some(capture.id()),
+                _ => None,
+            };
+            if let Some(id) = id {
+                slot.state = ShotState::Finished(id, Progress::Failed(Failure::Lost));
+            }
+        }
+    }
+
+    /// The id of a screenshot to ask the device for now; it then counts as sent.
+    fn shot_to_send(&self) -> Option<u32> {
+        let mut slot = lock(&self.shot);
+        match std::mem::take(&mut slot.state) {
+            ShotState::Wanted(capture) => {
+                let id = capture.id();
+                slot.state = ShotState::Waiting(capture);
+                Some(id)
+            }
+            other => {
+                slot.state = other;
+                None
+            }
+        }
+    }
+
+    /// Takes a line the device sent: a hello, or a part of a screenshot reply.
+    fn take_line(&self, incoming: Option<Incoming>) -> bool {
+        match incoming {
+            Some(Incoming::Hello { shot }) => {
+                lock(&self.shot).capable = Some(shot);
+                true
+            }
+            Some(Incoming::Shot(reply)) => {
+                let mut slot = lock(&self.shot);
+                if let ShotState::Waiting(capture) = &mut slot.state {
+                    let id = capture.id();
+                    let progress = capture.take(reply, Instant::now());
+                    if progress != Progress::Pending {
+                        slot.state = ShotState::Finished(id, progress);
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Drop for Hub {
@@ -241,6 +344,7 @@ fn work(shared: &Shared, settings: Settings) {
     while !shared.stop.load(Ordering::Acquire) {
         resolve_names(shared, &settings);
         report_relay(shared, &settings, &mut relay_reported);
+        shared.link_open(port.is_some());
         if shared.paused.load(Ordering::Acquire) {
             // Closing the port lets another program take it; resuming opens it again at once.
             (port, last_try) = (None, None);
@@ -298,6 +402,14 @@ fn work(shared: &Shared, settings: Settings) {
             }
             (sent, hello, last_send) = (Some(snapshot.rev), false, Instant::now());
         }
+        if let Some(id) = shared.shot_to_send()
+            && open
+                .write_all(request_frame(id).as_bytes(), WRITE_LIMIT)
+                .is_err()
+        {
+            port = None;
+            continue;
+        }
         let wait = settings.heartbeat.saturating_sub(last_send.elapsed());
         match open.wait(waker, wait) {
             Ok(Ready::Readable) => loop {
@@ -305,7 +417,7 @@ fn work(shared: &Shared, settings: Settings) {
                     Ok(0) => break,
                     Ok(n) => {
                         for line in lines.push(&buffer[..n]) {
-                            hello |= parse_line(&line) == Some(Incoming::Hello);
+                            hello |= shared.take_line(parse_line(&line));
                         }
                     }
                     Err(_) => {
@@ -469,6 +581,24 @@ pub fn view() -> crate::remote::HudView {
     }
 }
 
+/// The resident's answer to `--hud-screenshot` (AH-347): `None` starts a screenshot, `Some(id)` asks
+/// about it.
+pub fn shot_reply(id: Option<u32>) -> ShotReply {
+    let guard = running();
+    let Some(hub) = guard.as_ref() else {
+        return ShotReply::Failed {
+            failure: Failure::Off,
+        };
+    };
+    match id {
+        None => match hub.start_shot() {
+            Ok(id) => ShotReply::Started { id },
+            Err(failure) => ShotReply::Failed { failure },
+        },
+        Some(id) => ShotReply::from_progress(hub.shot(id)),
+    }
+}
+
 /// The state of the tray's HUD switch: `None` when `[hud]` is off (the item is then hidden).
 pub fn enabled() -> Option<bool> {
     running().as_ref().map(|hub| !hub.paused())
@@ -535,6 +665,42 @@ mod tests {
         }
         drop(hub);
         assert!(lock(&notices).is_empty(), "{:?}", lock(&notices));
+    }
+
+    fn quiet_hub(serial_port: Option<String>) -> Hub {
+        Hub::start(Settings {
+            serial_port,
+            labels: Labels::default(),
+            heartbeat: HEARTBEAT,
+            retry: Duration::from_millis(20),
+            names: Box::new(|_, _| None),
+            notice: Box::new(|_| {}),
+            upstream: None,
+        })
+    }
+
+    /// AH-347 on every OS: a screenshot needs `[hud]` on, a serial port and a device on it, and says
+    /// at once which one is missing.
+    #[test]
+    fn a_screenshot_says_at_once_what_is_missing() {
+        assert_eq!(
+            shot_reply(None),
+            ShotReply::Failed {
+                failure: Failure::Off
+            },
+            "no hub runs in this test process"
+        );
+        assert_eq!(quiet_hub(None).start_shot(), Err(Failure::NoPort));
+        let absent = std::env::temp_dir()
+            .join(format!("aherald-hud-shot-absent-{}", std::process::id()))
+            .join("port")
+            .to_string_lossy()
+            .into_owned();
+        let hub = quiet_hub(Some(absent));
+        assert_eq!(hub.start_shot(), Err(Failure::NoDevice));
+        hub.set_paused(true);
+        assert_eq!(hub.start_shot(), Err(Failure::Off));
+        assert_eq!(hub.shot(1), Progress::Failed(Failure::Lost));
     }
 
     #[test]

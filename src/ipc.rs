@@ -54,6 +54,12 @@ pub enum Request {
     RawOutput {
         source: RawSource,
     },
+    /// `aherald --hud-screenshot` (AH-347): without `id` starts a screenshot of the HUD on the
+    /// serial cable, with it asks how that one stands. Answered at once; never waits for the device.
+    HudShot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     CodexContext {
         report: crate::codex_context::Report,
     },
@@ -95,6 +101,9 @@ pub enum Response {
         note: String,
         age_secs: u64,
         body: String,
+    },
+    HudShot {
+        shot: crate::hud_shot::ShotReply,
     },
 }
 #[cfg(windows)]

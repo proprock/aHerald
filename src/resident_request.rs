@@ -549,6 +549,12 @@ fn respond_with_focus(
             (Response::Accepted, Effects::default())
         }
         Request::RawOutput { source } => (raw_output(source, settings), Effects::default()),
+        Request::HudShot { id } => (
+            Response::HudShot {
+                shot: crate::hud_service::shot_reply(id),
+            },
+            Effects::default(),
+        ),
         Request::CodexContext { report } => {
             if !report.valid() {
                 return invalid();
@@ -932,6 +938,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// AH-347: the screenshot request is answered at once with the HUD's state and leaves the queue
+    /// alone; with `[hud]` off it says so.
+    #[test]
+    fn a_hud_screenshot_request_is_answered_at_once_without_touching_the_queue() {
+        use crate::hud_shot::{Failure, ShotReply};
+        let mut s = state(8);
+        let settings = Config::default();
+        for id in [None, Some(1)] {
+            let (response, effects) = respond(Request::HudShot { id }, &mut s, &settings, 0);
+            match response {
+                Response::HudShot { shot } => assert_eq!(
+                    shot,
+                    ShotReply::Failed {
+                        failure: Failure::Off
+                    }
+                ),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(effects, Effects::default());
+        }
+        assert!(s.queue.items().is_empty());
     }
 
     #[test]

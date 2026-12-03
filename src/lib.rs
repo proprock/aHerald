@@ -32,6 +32,7 @@ pub mod hud_link;
 pub mod hud_provision;
 pub mod hud_relay;
 pub mod hud_service;
+pub mod hud_shot;
 pub mod ipc;
 pub mod notice;
 pub mod notification;
