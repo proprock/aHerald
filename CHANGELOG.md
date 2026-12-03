@@ -10,6 +10,12 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Added
+- `aherald --hud-screenshot PATH`: the running resident asks the HUD device on the serial cable for the
+  screen it shows, and the command writes it as a PNG. USB only; needs firmware that announces
+  screenshots in its hello (aHerald-hud HUD-018). Protocol v1 gains the `shot` request, its chunked
+  reply and the hello's optional `caps` (AH-347).
+
 ## [0.21.0] - 2026-12-03
 
 ### Added

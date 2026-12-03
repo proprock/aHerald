@@ -323,6 +323,13 @@ impl Cli {
                     let name = args.next().ok_or("--install-hooks requires an agent")?;
                     cli.hooks_agent = Some(Agent::from_name(&name).ok_or("unknown agent")?);
                 }
+                "--hud-screenshot" => {
+                    if cli.operation.replace(Operation::HudScreenshot).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-screenshot requires a file path")?;
+                    cli.screenshot = Some(PathBuf::from(path));
+                }
                 "--raw-output" => {
                     if cli.operation.replace(Operation::RawOutput).is_some() {
                         return Err("conflicting explicit operations".into());

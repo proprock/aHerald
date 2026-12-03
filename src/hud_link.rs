@@ -11,8 +11,12 @@ pub const MAX_LINE: usize = 4096;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
     /// `shot`: its `caps` name screenshots (AH-347).
-    Hello { shot: bool },
-    Provisioned { ok: bool },
+    Hello {
+        shot: bool,
+    },
+    Provisioned {
+        ok: bool,
+    },
     /// A reply to a screenshot request.
     Shot(crate::hud_shot::Reply),
 }
@@ -59,8 +63,14 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let object = value.as_object()?;
     if let Some(hello) = object.get("hello").filter(|h| h.is_object()) {
-        let _ = hello;
-        return Some(Incoming::Hello { shot: false });
+        let shot = hello
+            .get("caps")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|caps| caps.iter().any(|cap| cap == "shot"));
+        return Some(Incoming::Hello { shot });
+    }
+    if let Some(shot) = object.get("shot") {
+        return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);
     }
     let ok = object.get("provisioned")?.as_bool()?;
     Some(Incoming::Provisioned { ok })

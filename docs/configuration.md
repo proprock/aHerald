@@ -408,6 +408,23 @@ loopback. It sends them with the HUD token over the cable and says whether the d
 The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
 with `[hud]` and `[remote]` on.
 
+### A screenshot of the HUD (AH-347)
+
+With the device on its cable and the resident running with `[hud] serial_port`, run:
+
+```
+aherald --hud-screenshot hud.png
+```
+
+The resident, which holds the port, asks the device for the screen it shows and this command writes
+it as a greyscale PNG, upright as you see the device (800 × 480 or 480 × 800). A typical screen takes
+1–3 s over the cable; snapshots keep reaching the device meanwhile. Only over the cable: a device on
+Wi-Fi alone cannot be asked. The command says why there is no picture: aHerald not running (or started
+before an upgrade), the HUD off, no serial port or no device on it, a firmware without screenshots
+(aHerald-hud before HUD-018), the device busy or with nothing drawn yet, no answer in time, or a damaged
+reply. One screenshot at a time, the next no sooner than 2 s after the last. The picture may show
+session names and folders; it goes only to the file you name.
+
 ### Desk HUD relay for a remote workstation (AH-328)
 
 When the agents run on another computer (for example a cloud Windows workstation reached over a VPN and

@@ -227,14 +227,59 @@ impl Hub {
     /// Asks the device on the cable for its screen (AH-347); never blocks on I/O. Returns the id to
     /// collect it with [`Hub::shot`], or why it cannot be taken now.
     pub fn start_shot(&self) -> Result<u32, Failure> {
-        Err(Failure::Off)
-}
+        if self.paused() {
+            return Err(Failure::Off);
+        }
+        if !self.shared.has_port {
+            return Err(Failure::NoPort);
+        }
+        let now = Instant::now();
+        let id = {
+            let mut slot = lock(&self.shared.shot);
+            if !slot.open {
+                return Err(Failure::NoDevice);
+            }
+            if slot.capable == Some(false) {
+                return Err(Failure::TooOld);
+            }
+            if matches!(slot.state, ShotState::Wanted(_) | ShotState::Waiting(_)) {
+                return Err(Failure::Busy);
+            }
+            if slot
+                .last_start
+                .is_some_and(|last| now.saturating_duration_since(last) < MIN_INTERVAL)
+            {
+                return Err(Failure::TooSoon);
+            }
+            slot.last_id = slot.last_id.wrapping_add(1).max(1);
+            slot.last_start = Some(now);
+            slot.state = ShotState::Wanted(Capture::new(slot.last_id, now));
+            slot.last_id
+        };
+        self.shared.wake();
+        Ok(id)
+    }
 
     /// Where the screenshot `id` stands; a finished one is handed over once.
     pub fn shot(&self, id: u32) -> Progress {
-        let _ = id;
-        Progress::Failed(Failure::Lost)
-}
+        let mut slot = lock(&self.shared.shot);
+        match &slot.state {
+            ShotState::Wanted(capture) | ShotState::Waiting(capture) if capture.id() == id => {
+                let progress = capture.check(Instant::now());
+                if progress != Progress::Pending {
+                    slot.state = ShotState::Idle;
+                }
+                progress
+            }
+            ShotState::Finished(finished, _) if *finished == id => {
+                match std::mem::take(&mut slot.state) {
+                    ShotState::Finished(_, progress) => progress,
+                    _ => Progress::Failed(Failure::Lost),
+                }
+            }
+            _ => Progress::Failed(Failure::Lost),
+        }
+    }
 }
 
 impl Shared {

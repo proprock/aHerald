@@ -100,8 +100,19 @@ impl Frame {
 
     /// The frame as a greyscale PNG.
     pub fn png(&self) -> Result<Vec<u8>, String> {
-        Err("not yet".into())
-}
+        let greys = self
+            .levels()
+            .into_iter()
+            .map(|l| GREYS[l as usize])
+            .collect();
+        let image = image::GrayImage::from_raw(self.width, self.height, greys)
+            .ok_or("cannot make the image")?;
+        let mut out = std::io::Cursor::new(Vec::new());
+        image
+            .write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|_| "cannot encode the PNG")?;
+        Ok(out.into_inner())
+    }
 }
 
 /// Writes the frame to `path` as a PNG, never leaving half a file.
@@ -114,26 +125,87 @@ pub fn save_png(frame: &Frame, path: &Path) -> Result<(), String> {
 /// `rle1` as the reference encoder writes it: 3 to 129 equal bytes are a run packet, the rest
 /// literals of at most 128 bytes.
 pub fn rle_encode(raw: &[u8]) -> Vec<u8> {
-        let _ = raw;
-        Vec::new()
+    let mut out = Vec::with_capacity(raw.len() / 8 + 16);
+    let mut literal_start = None::<usize>;
+    let flush = |out: &mut Vec<u8>, from: &mut Option<usize>, to: usize| {
+        if let Some(start) = from.take() {
+            out.push((to - start - 1) as u8);
+            out.extend_from_slice(&raw[start..to]);
+        }
+    };
+    let mut i = 0;
+    while i < raw.len() {
+        let run = raw[i..]
+            .iter()
+            .take(129)
+            .take_while(|b| **b == raw[i])
+            .count();
+        if run >= 3 {
+            flush(&mut out, &mut literal_start, i);
+            out.push(0x80 + (run - 2) as u8);
+            out.push(raw[i]);
+            i += run;
+        } else {
+            let start = *literal_start.get_or_insert(i);
+            i += 1;
+            if i - start == 128 {
+                flush(&mut out, &mut literal_start, i);
+            }
+        }
+    }
+    flush(&mut out, &mut literal_start, i);
+    out
 }
 
 /// Decompresses `rle1` into exactly `size` bytes; `None` for a short, long or torn stream.
 pub fn rle_decode(encoded: &[u8], size: usize) -> Option<Vec<u8>> {
-        let _ = (encoded, size);
-        None
+    let mut out = Vec::with_capacity(size);
+    let mut rest = encoded;
+    while let Some((&header, tail)) = rest.split_first() {
+        if header < 0x80 {
+            let count = header as usize + 1;
+            let literal = tail.get(..count)?;
+            if out.len() + count > size {
+                return None;
+            }
+            out.extend_from_slice(literal);
+            rest = &tail[count..];
+        } else {
+            let count = (header - 0x80) as usize + 2;
+            let (&byte, tail) = tail.split_first()?;
+            if out.len() + count > size {
+                return None;
+            }
+            out.resize(out.len() + count, byte);
+            rest = tail;
+        }
+    }
+    (out.len() == size).then_some(out)
 }
 
 /// The host's request frame.
 pub fn request_frame(id: u32) -> String {
-        let _ = id;
-        String::new()
+    frame(&format!("{{\"shot\":{id}}}"))
 }
 
 /// The device's reply frames for `frame`, as the reference encoder writes them.
 pub fn reply_frames(id: u32, frame_data: &Frame) -> Vec<String> {
-        let _ = (id, frame_data, frame(""));
-        Vec::new()
+    let encoded = rle_encode(&frame_data.data);
+    let crc = crate::hud_link::crc32(&frame_data.data);
+    let chunks: Vec<&[u8]> = encoded.chunks(CHUNK_BYTES).collect();
+    let count = chunks.len();
+    chunks
+        .iter()
+        .enumerate()
+        .map(|(i, chunk)| {
+            frame(&format!(
+                "{{\"shot\":{{\"id\":{id},\"w\":{},\"h\":{},\"enc\":\"rle1\",\"crc\":\"{crc:08x}\",\"i\":{i},\"n\":{count},\"d\":\"{}\"}}}}",
+                frame_data.width,
+                frame_data.height,
+                STANDARD.encode(chunk)
+            ))
+        })
+        .collect()
 }
 
 /// Why a screenshot could not be taken.
@@ -178,9 +250,7 @@ impl Failure {
             Self::TooSoon => "a HUD screenshot was just taken; try again in two seconds",
             Self::NoFrame => "the HUD has not drawn anything yet",
             Self::Refused => "the HUD refused the screenshot",
-            Self::Timeout => {
-                "the HUD did not send its screen in time (is its firmware too old?)"
-            }
+            Self::Timeout => "the HUD did not send its screen in time (is its firmware too old?)",
             Self::Damaged => "the HUD's screen arrived damaged; try again",
             Self::Lost => "the HUD screenshot was lost (the device went away?)",
         }
@@ -203,9 +273,14 @@ pub struct Chunk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
     Chunk(Chunk),
-    Refused { id: u32, failure: Failure },
+    Refused {
+        id: u32,
+        failure: Failure,
+    },
     /// A record for `id` that breaks the protocol: the reply is dropped.
-    Damaged { id: u32 },
+    Damaged {
+        id: u32,
+    },
 }
 
 impl Reply {
@@ -219,8 +294,19 @@ impl Reply {
 
 /// The reply in a device's `shot` record, or `None` without a valid `id`.
 pub fn parse_reply(shot: &serde_json::Value) -> Option<Reply> {
-        let _ = shot;
-        None
+    let object = shot.as_object()?;
+    let id = u32::try_from(object.get("id")?.as_u64()?)
+        .ok()
+        .filter(|id| *id > 0)?;
+    if let Some(error) = object.get("error") {
+        let failure = match error.as_str() {
+            Some("no_frame") => Failure::NoFrame,
+            Some("busy") => Failure::Busy,
+            _ => Failure::Refused,
+        };
+        return Some(Reply::Refused { id, failure });
+    }
+    Some(parse_chunk(object, id).map_or(Reply::Damaged { id }, Reply::Chunk))
 }
 
 fn parse_chunk(object: &serde_json::Map<String, serde_json::Value>, id: u32) -> Option<Chunk> {
@@ -301,15 +387,50 @@ impl Capture {
 
     /// [`Progress::Failed`] with [`Failure::Timeout`] once a time limit passed, else pending.
     pub fn check(&self, now: Instant) -> Progress {
-        let _ = now;
-        Progress::Pending
-}
+        let late = match self.last {
+            None => now.saturating_duration_since(self.started) > FIRST_WAIT,
+            Some(last) => now.saturating_duration_since(last) > GAP,
+        };
+        if late || now.saturating_duration_since(self.started) > TOTAL {
+            Progress::Failed(Failure::Timeout)
+        } else {
+            Progress::Pending
+        }
+    }
 
     /// Takes a reply at `now`. A reply to another request is ignored.
     pub fn take(&mut self, reply: Reply, now: Instant) -> Progress {
-        let _ = (reply, now);
-        Progress::Pending
-}
+        if reply.id() != self.id {
+            return self.check(now);
+        }
+        if let Progress::Failed(failure) = self.check(now) {
+            return Progress::Failed(failure);
+        }
+        let chunk = match reply {
+            Reply::Chunk(chunk) => chunk,
+            Reply::Refused { failure, .. } => return Progress::Failed(failure),
+            Reply::Damaged { .. } => return Progress::Failed(Failure::Damaged),
+        };
+        let header = (chunk.width, chunk.height, chunk.crc, chunk.count);
+        if *self.header.get_or_insert(header) != header || chunk.index != self.next {
+            return Progress::Failed(Failure::Damaged);
+        }
+        self.next += 1;
+        self.last = Some(now);
+        self.encoded.extend_from_slice(&chunk.data);
+        if chunk.index + 1 < chunk.count {
+            return Progress::Pending;
+        }
+        let (width, height, crc, _) = header;
+        let size = Frame::stride(width) * height as usize;
+        let Some(raw) = rle_decode(&self.encoded, size) else {
+            return Progress::Failed(Failure::Damaged);
+        };
+        if crate::hud_link::crc32(&raw) != crc {
+            return Progress::Failed(Failure::Damaged);
+        }
+        Frame::new(width, height, raw).map_or(Progress::Failed(Failure::Damaged), Progress::Done)
+    }
 }
 
 /// The resident's answer to the command line, over IPC.
@@ -317,7 +438,9 @@ impl Capture {
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShotReply {
     /// The request is on its way; ask again with `id`.
-    Started { id: u32 },
+    Started {
+        id: u32,
+    },
     Pending,
     /// The raw frame in base64.
     Done {
@@ -325,15 +448,24 @@ pub enum ShotReply {
         height: u32,
         frame: String,
     },
-    Failed { failure: Failure },
+    Failed {
+        failure: Failure,
+    },
 }
 
 impl ShotReply {
     /// The reply for a screenshot's progress.
     pub fn from_progress(progress: Progress) -> Self {
-        let _ = progress;
-        Self::Pending
-}
+        match progress {
+            Progress::Pending => Self::Pending,
+            Progress::Failed(failure) => Self::Failed { failure },
+            Progress::Done(frame) => Self::Done {
+                width: frame.width,
+                height: frame.height,
+                frame: STANDARD.encode(&frame.data),
+            },
+        }
+    }
 }
 
 /// The command line's side: starts a screenshot through `ask` (`None` starts one, `Some(id)` asks
@@ -343,6 +475,31 @@ pub fn take(
     mut ask: impl FnMut(Option<u32>) -> Result<ShotReply, String>,
     mut pause: impl FnMut(Duration),
 ) -> Result<Frame, String> {
-        let _ = (ask(None), pause(POLL));
-        Err("not yet".into())
+    let id = match ask(None)? {
+        ShotReply::Started { id } => id,
+        ShotReply::Failed { failure } => return Err(failure.message().into()),
+        _ => return Err("unexpected answer from the resident".into()),
+    };
+    // The resident gives up after TOTAL; a little more covers the polls themselves.
+    let polls = (TOTAL + Duration::from_secs(5)).as_millis() / POLL.as_millis();
+    for _ in 0..polls {
+        pause(POLL);
+        match ask(Some(id))? {
+            ShotReply::Pending => {}
+            ShotReply::Done {
+                width,
+                height,
+                frame,
+            } => {
+                let data = STANDARD
+                    .decode(frame)
+                    .map_err(|_| "the resident sent a damaged frame")?;
+                return Frame::new(width, height, data)
+                    .ok_or_else(|| "the resident sent a damaged frame".into());
+            }
+            ShotReply::Failed { failure } => return Err(failure.message().into()),
+            ShotReply::Started { .. } => return Err("unexpected answer from the resident".into()),
+        }
+    }
+    Err(Failure::Timeout.message().into())
 }
