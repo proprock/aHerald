@@ -10,6 +10,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-03
+
 ### Added
 - A **HUD** switch in the tray menu, after Messenger, when `[hud]` is on: off lets go of the serial
   port and stops the HUD until switched on again or the next start (AH-333).
@@ -24,7 +26,7 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 ### Changed
 - The HUD snapshot sends the session name (`name`, with `include_session_name`) and the folder
   (`folder`, with `include_folder`) as two fields, so a device can show both; the single `label`
-  is gone. Needs aHerald-hud firmware that reads them (AH-345).
+  is gone. Needs aHerald-hud 0.2.0 or later, which reads them (AH-345).
 
 ### Fixed
 
@@ -636,7 +638,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/proprock/aHerald/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/proprock/aHerald/compare/v0.18.0...v0.20.0
 [0.18.0]: https://github.com/proprock/aHerald/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/proprock/aHerald/compare/v0.16.0...v0.17.0
