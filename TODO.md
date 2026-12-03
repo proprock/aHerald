@@ -975,6 +975,12 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
+- [ ] **AH-345 — The HUD sends the session name and the folder apart.**
+  Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages, which show
+  both. `sessions[].name` (with `include_session_name`) and `sessions[].folder` (with `include_folder`)
+  replace `label`; no compatibility, the owner's Sticky is the only device. Acceptance: protocol doc,
+  `src/hud.rs` and fixtures changed with tests; the firmware shows both on the Sticky.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

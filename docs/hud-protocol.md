@@ -20,7 +20,7 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
   "now": 1764672000,
   "stale_after": 60,
   "sessions": [
-    {"id": "a1b2c3d4", "harness": "claude", "label": "aHerald", "state": "needs_you", "since": 1764671950},
+    {"id": "a1b2c3d4", "harness": "claude", "name": "Fix the build", "folder": "aHerald", "state": "needs_you", "since": 1764671950},
     {"id": "e5f6a7b8", "harness": "codex", "state": "working", "since": 1764671800}
   ],
   "usage": {
@@ -39,7 +39,8 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `stale_after` | Seconds. With no snapshot or heartbeat for that long, the device shows its data as stale. |
 | `sessions[].id` | 8 hex digits: a hash of the session id under a per-resident random salt. Never the raw id. |
 | `sessions[].harness` | `claude`, `codex`, `opencode`, `pi`, `goose`, `crush` or `other`. |
-| `sessions[].label` | Optional, at most 40 characters, control and bidirectional-override characters removed. With `[hud] include_session_name = true`, the known session name; else with `[hud] include_folder = true`, the folder name; otherwise absent. |
+| `sessions[].name` | Optional, at most 40 characters, control and bidirectional-override characters removed: the known session name, only with `[hud] include_session_name = true`. |
+| `sessions[].folder` | Optional, cleaned and cut the same way: the session's folder name, only with `[hud] include_folder = true`. Both may be present (AH-345; until then one `label` carried the name or else the folder). |
 | `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
 | `more` | Present only when sessions were dropped to keep the size cap: how many. |

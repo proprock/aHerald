@@ -21,6 +21,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   so a desk device's clock shows local time; a relay sends its own. An optional protocol v1 field
   (AH-344).
 
+### Changed
+- The HUD snapshot sends the session name (`name`, with `include_session_name`) and the folder
+  (`folder`, with `include_folder`) as two fields, so a device can show both; the single `label`
+  is gone. Needs aHerald-hud firmware that reads them (AH-345).
+
 ### Fixed
 - The HUD's serial port is optional: when it does not exist, for example while the device runs on
   Wi-Fi with the cable out, aHerald no longer shows a "cannot open the serial port" card at start or

@@ -21,7 +21,7 @@ pub const STALE_AFTER_SECS: u64 = 60;
 pub const IDLE_AFTER_SECS: i64 = 600;
 /// Sessions kept in memory; the oldest by `since` goes first.
 pub const MAX_SESSIONS: usize = 32;
-/// Characters of a label.
+/// Characters of a session name or folder.
 pub const MAX_LABEL_CHARS: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,8 +37,6 @@ pub enum State {
 pub struct Session {
     pub id: String,
     pub harness: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,9 +314,8 @@ impl Model {
                 Session {
                     id: self.hash(t),
                     harness: t.harness.to_owned(),
-                    label: self.label(t),
-                    name: None,
-                    folder: None,
+                    name: t.name.clone().filter(|_| self.labels.session_name),
+                    folder: t.folder.clone().filter(|_| self.labels.folder),
                     state,
                     since,
                 }
@@ -375,11 +372,6 @@ impl Model {
         t.harness.hash(&mut hasher);
         t.session_id.hash(&mut hasher);
         format!("{:08x}", hasher.finish() as u32)
-    }
-
-    fn label(&self, t: &Tracked) -> Option<String> {
-        let name = t.name.clone().filter(|_| self.labels.session_name);
-        name.or_else(|| t.folder.clone().filter(|_| self.labels.folder))
     }
 }
 
