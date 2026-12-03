@@ -355,8 +355,8 @@ include_session_name = false
   wait), `done` (turn ended), or `idle` after 10 minutes done; a session that ends leaves the list.
   It is shown whatever the card settings say. Quota comes from the Claude and Codex usage features
   when they are on.
-- Session ids go out as short salted hashes. Labels are off unless `include_folder` (the folder name)
-  or `include_session_name` (the known session name) is on.
+- Session ids go out as short salted hashes. The folder name goes out only with `include_folder`, the
+  known session name only with `include_session_name`; with both on, the device gets both.
 - The port is 115200 baud, 8N1, and aHerald holds DTR and RTS low once it is open. A board with
   auto-reset, such as the reTerminal Sticky, still restarts once when the port opens; its hello after
   boot brings the snapshot back about two seconds later. aHerald opens it when there is something to send and writes only when the snapshot

@@ -149,6 +149,18 @@ impl Hub {
         self.shared.wake();
     }
 
+    /// Takes a session's name as its harness reported it after the first lookup, such as a Claude
+    /// name from a later statusLine report or a rename (AH-346); never blocks on I/O.
+    pub fn session_name(&self, harness: &str, session_id: &str, name: &str) {
+        if self.shared.relay.is_some() {
+            return;
+        }
+        // statusLine reports come every few seconds; wake the worker only for a change.
+        if lock(&self.shared.model).set_name(harness, session_id, Some(name)) {
+            self.shared.wake();
+        }
+    }
+
     /// Takes an agent's quota; never blocks on I/O.
     pub fn usage(&self, agent: Agent, view: Option<&View>) {
         if self.shared.relay.is_some() {
@@ -423,6 +435,13 @@ pub fn stop() {
 pub fn observe(event: &Event) {
     if let Some(hub) = running().as_ref() {
         hub.observe(event);
+    }
+}
+
+/// Hands a session's newly reported name to the HUD, if it runs (AH-346).
+pub fn session_name(harness: &str, session_id: &str, name: &str) {
+    if let Some(hub) = running().as_ref() {
+        hub.session_name(harness, session_id, name);
     }
 }
 

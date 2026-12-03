@@ -21,7 +21,7 @@ pub const STALE_AFTER_SECS: u64 = 60;
 pub const IDLE_AFTER_SECS: i64 = 600;
 /// Sessions kept in memory; the oldest by `since` goes first.
 pub const MAX_SESSIONS: usize = 32;
-/// Characters of a label.
+/// Characters of a session name or folder.
 pub const MAX_LABEL_CHARS: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +38,9 @@ pub struct Session {
     pub id: String,
     pub harness: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub state: State,
     pub since: i64,
 }
@@ -220,15 +222,22 @@ impl Model {
         }
     }
 
-    /// Sets or clears the known name of a session, as `include_session_name` allows.
-    pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) {
-        if let Some(session) = self
+    /// Sets or clears the known name of a session, as `include_session_name` allows; returns
+    /// whether it changed.
+    pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) -> bool {
+        let Some(session) = self
             .sessions
             .iter_mut()
             .find(|s| s.harness == harness && s.session_id == session_id)
-        {
-            session.name = name.map(clean).filter(|n| !n.is_empty());
+        else {
+            return false;
+        };
+        let name = name.map(clean).filter(|n| !n.is_empty());
+        if session.name == name {
+            return false;
         }
+        session.name = name;
+        true
     }
 
     /// The sessions whose name was not looked up yet, as `(harness, session id)`, each once;
@@ -312,7 +321,8 @@ impl Model {
                 Session {
                     id: self.hash(t),
                     harness: t.harness.to_owned(),
-                    label: self.label(t),
+                    name: t.name.clone().filter(|_| self.labels.session_name),
+                    folder: t.folder.clone().filter(|_| self.labels.folder),
                     state,
                     since,
                 }
@@ -369,11 +379,6 @@ impl Model {
         t.harness.hash(&mut hasher);
         t.session_id.hash(&mut hasher);
         format!("{:08x}", hasher.finish() as u32)
-    }
-
-    fn label(&self, t: &Tracked) -> Option<String> {
-        let name = t.name.clone().filter(|_| self.labels.session_name);
-        name.or_else(|| t.folder.clone().filter(|_| self.labels.folder))
     }
 }
 

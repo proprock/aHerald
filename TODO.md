@@ -975,6 +975,22 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
+- [ ] **AH-346 — A Claude name reported later reaches the HUD.**
+  Found on the owner's Sticky on 2026-12-03 with AH-345: after aHerald restarted, the HUD showed the
+  folder but never the session name, because it looked the name up once, at the session's first
+  event, before any statusLine report. Now each statusLine report with a name hands it to the HUD,
+  which wakes only for a change. Host tests: `a_name_reported_after_the_first_event_reaches_the_snapshot`,
+  `a_renamed_session_shows_its_new_name`. Seen by the owner on 2026-12-03 on the Sticky over USB
+  (aHerald built from `3e7a12b` installed as `/usr/lib/aherald/aherald`, firmware `99f7a12`): the
+  name shows after a restart, and renaming the Claude session shows the new name at once. Remains:
+  the pull request's CI, then DONE.md.
+
+- [ ] **AH-345 — The HUD sends the session name and the folder apart.**
+  Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages, which show
+  both. `sessions[].name` (with `include_session_name`) and `sessions[].folder` (with `include_folder`)
+  replace `label`; no compatibility, the owner's Sticky is the only device. Acceptance: protocol doc,
+  `src/hud.rs` and fixtures changed with tests; the firmware shows both on the Sticky.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

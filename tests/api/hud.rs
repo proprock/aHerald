@@ -171,18 +171,20 @@ fn session_ids_are_short_hashes_stable_per_session() {
 }
 
 #[test]
-fn labels_are_absent_without_their_opt_ins() {
+fn name_and_folder_are_absent_without_their_opt_ins() {
     let mut model = Model::new(Labels::default());
     let mut e = activity("s1");
     e.folder = Some("project".into());
     model.observe(&e, T0);
     model.set_name("claude", "s1", Some("Fix the build"));
     let snap = model.snapshot(T0);
-    assert_eq!(snap.sessions[0].label, None);
+    assert_eq!(snap.sessions[0].name, None);
+    assert_eq!(snap.sessions[0].folder, None);
+    assert!(!snap.encode().contains("project") && !snap.encode().contains("Fix"));
 }
 
 #[test]
-fn the_folder_is_the_label_with_its_opt_in() {
+fn the_folder_is_sent_with_its_opt_in() {
     let mut model = Model::new(Labels {
         folder: true,
         session_name: false,
@@ -191,14 +193,13 @@ fn the_folder_is_the_label_with_its_opt_in() {
     e.folder = Some("project".into());
     model.observe(&e, T0);
     model.set_name("claude", "s1", Some("Fix the build"));
-    assert_eq!(
-        model.snapshot(T0).sessions[0].label.as_deref(),
-        Some("project")
-    );
+    let session = model.snapshot(T0).sessions[0].clone();
+    assert_eq!(session.folder.as_deref(), Some("project"));
+    assert_eq!(session.name, None);
 }
 
 #[test]
-fn a_session_name_is_the_label_with_its_opt_in_cleaned_and_cut() {
+fn name_and_folder_are_both_sent_with_both_opt_ins_cleaned_and_cut() {
     let mut model = Model::new(Labels {
         folder: true,
         session_name: true,
@@ -208,9 +209,13 @@ fn a_session_name_is_the_label_with_its_opt_in_cleaned_and_cut() {
     model.observe(&e, T0);
     let long = format!("Fix\u{202e} the\nbuild {}", "x".repeat(60));
     model.set_name("claude", "s1", Some(&long));
-    let label = model.snapshot(T0).sessions[0].label.clone().unwrap();
-    assert!(label.starts_with("Fix the build "));
-    assert_eq!(label.chars().count(), 40);
+    let session = model.snapshot(T0).sessions[0].clone();
+    let name = session.name.unwrap();
+    assert!(name.starts_with("Fix the build "));
+    assert_eq!(name.chars().count(), 40);
+    assert_eq!(session.folder.as_deref(), Some("project"));
+    let encoded = model.snapshot(T0).encode();
+    assert!(!encoded.contains("\"label\""), "{encoded}");
 }
 
 #[test]
@@ -505,13 +510,64 @@ fn a_hub_without_a_serial_port_still_looks_up_session_names() {
     hub.observe(&activity("s1"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let label = loop {
-        let label = hub.snapshot().unwrap().sessions[0].label.clone();
+        let label = hub.snapshot().unwrap().sessions[0].name.clone();
         if label.is_some() || std::time::Instant::now() > deadline {
             break label;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
     assert_eq!(label.as_deref(), Some("Named"));
+}
+
+fn named_hub(names: aherald::hud_service::Names) -> aherald::hud_service::Hub {
+    use aherald::hud_service::{HEARTBEAT, Hub, Settings};
+    Hub::start(Settings {
+        serial_port: None,
+        labels: Labels {
+            folder: false,
+            session_name: true,
+        },
+        heartbeat: HEARTBEAT,
+        retry: std::time::Duration::from_secs(5),
+        names,
+        notice: Box::new(|_| {}),
+        upstream: None,
+    })
+}
+
+// AH-346: the name is looked up once, at a session's first event; a Claude name that a statusLine
+// report brings later must still reach the snapshot.
+#[test]
+fn a_name_reported_after_the_first_event_reaches_the_snapshot() {
+    let hub = named_hub(Box::new(|_, _| None));
+    hub.observe(&activity("s1"));
+    hub.session_name("claude", "s1", "Late name");
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("Late name")
+    );
+}
+
+// AH-346: renaming a session in Claude Code reaches the snapshot.
+#[test]
+fn a_renamed_session_shows_its_new_name() {
+    let hub = named_hub(Box::new(|_, _| Some("First".into())));
+    hub.observe(&activity("s1"));
+    // The worker looks the first name up; wait for it, bounded.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while hub.snapshot().unwrap().sessions[0].name.is_none() && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("First")
+    );
+    hub.session_name("claude", "s1", "Second");
+    assert_eq!(
+        hub.snapshot().unwrap().sessions[0].name.as_deref(),
+        Some("Second")
+    );
 }
 
 #[test]
