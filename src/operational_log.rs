@@ -59,8 +59,9 @@ pub fn format_timestamp(unix_millis: i64, offset_minutes: i32) -> String {
         offset % 60
     )
 }
+/// The local offset from UTC in minutes now, daylight saving included; 0 when unknown.
 #[cfg(windows)]
-fn local_offset_minutes() -> i32 {
+pub(crate) fn local_offset_minutes() -> i32 {
     use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
     const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
     let mut zone = TIME_ZONE_INFORMATION::default();
@@ -71,8 +72,9 @@ fn local_offset_minutes() -> i32 {
         _ => -(zone.Bias + zone.StandardBias),
     }
 }
+/// The local offset from UTC in minutes now, daylight saving included; 0 when unknown.
 #[cfg(unix)]
-fn local_offset_minutes() -> i32 {
+pub(crate) fn local_offset_minutes() -> i32 {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);

@@ -48,6 +48,7 @@ pub struct Relay {
     /// The last snapshot and the local time it arrived.
     last: Option<(Snapshot, i64)>,
     fresh_until: i64,
+    utc_offset: Option<i32>,
 }
 
 impl Relay {
@@ -85,6 +86,15 @@ impl Relay {
         Ok(())
     }
 
+    /// Takes this host's offset from UTC in minutes, which replaces the upstream's: the device
+    /// stands at this desk.
+    pub fn set_utc_offset(&mut self, offset: Option<i32>) {
+        if offset != self.utc_offset && self.last.is_some() {
+            self.rev += 1;
+        }
+        self.utc_offset = offset;
+    }
+
     /// Takes a `204` reply at `now`: the last snapshot is still current.
     pub fn unchanged(&mut self, now: i64) {
         if let Some((snapshot, _)) = &self.last {
@@ -106,6 +116,7 @@ impl Relay {
             now: snapshot
                 .now
                 .saturating_add(now.saturating_sub(*received).max(0)),
+            utc_offset: self.utc_offset,
             ..snapshot.clone()
         })
     }

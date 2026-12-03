@@ -198,3 +198,24 @@ fn an_upstream_address_that_is_not_scheme_host_and_port_is_refused(#[case] url: 
     assert!(error.contains("hud.upstream"), "{error}");
     assert!(!error.contains(TOKEN), "{error}");
 }
+
+/// A relay sends its own host's offset from UTC, not the upstream's: the device stands at its desk.
+/// A change of it is a new revision (AH-344).
+#[test]
+fn the_relay_sends_its_own_utc_offset() {
+    let mut relay = Relay::new();
+    let upstream =
+        body(40, 1000, "working").replace(r#","usage":{}"#, r#","usage":{},"utc_offset":-300"#);
+    relay.set_utc_offset(Some(60));
+    relay.accept(upstream.as_bytes(), 100).unwrap();
+    let first = relay.snapshot(100).unwrap();
+    assert_eq!(first.utc_offset, Some(60));
+    relay.set_utc_offset(Some(60));
+    assert_eq!(relay.snapshot(101).unwrap().rev, first.rev);
+    relay.set_utc_offset(Some(120));
+    let second = relay.snapshot(102).unwrap();
+    assert_eq!(second.utc_offset, Some(120));
+    assert_eq!(second.rev, first.rev + 1);
+    relay.set_utc_offset(None);
+    assert_eq!(relay.snapshot(103).unwrap().utc_offset, None);
+}

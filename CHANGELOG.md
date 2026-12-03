@@ -17,6 +17,9 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   that status, an account billed without windows sends its spend line, and the snapshot says whether
   the tray shows quota remaining or used. Optional protocol v1 fields; firmware 0.1.0 ignores them
   (AH-334).
+- The HUD snapshot carries the computer's offset from UTC (`utc_offset`, daylight saving included),
+  so a desk device's clock shows local time; a relay sends its own. An optional protocol v1 field
+  (AH-344).
 
 ### Fixed
 - The HUD's serial port is optional: when it does not exist, for example while the device runs on

@@ -92,6 +92,10 @@ pub struct Snapshot {
     /// Whether the tray shows quota as `remain`ing or `used`; `used` above is always the used part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_display: Option<String>,
+    /// The host's offset from UTC in minutes at `now` (daylight saving included), for a device
+    /// clock (AH-344). A relay puts its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_offset: Option<i32>,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -135,6 +139,7 @@ pub struct Model {
     display: UsageDisplay,
     rev: u64,
     last: Option<String>,
+    utc_offset: Option<i32>,
 }
 
 impl Model {
@@ -152,6 +157,7 @@ impl Model {
             display: UsageDisplay::default(),
             rev: 0,
             last: None,
+            utc_offset: None,
         }
     }
 
@@ -287,6 +293,11 @@ impl Model {
         self.display = display;
     }
 
+    /// Takes the host's current offset from UTC, in minutes.
+    pub fn set_utc_offset(&mut self, offset: Option<i32>) {
+        self.utc_offset = offset;
+    }
+
     /// The snapshot at `now`. Its revision moves only when something but `now` changed.
     pub fn snapshot(&mut self, now: i64) -> Snapshot {
         let mut sessions: Vec<Session> = self
@@ -331,6 +342,7 @@ impl Model {
                 }
                 .to_owned(),
             ),
+            utc_offset: self.utc_offset,
         };
         // Leave room for the largest revision and time a snapshot can carry.
         while snapshot.encode().len() + 40 > MAX_BYTES && snapshot.sessions.pop().is_some() {

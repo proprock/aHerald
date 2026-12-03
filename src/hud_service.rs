@@ -69,6 +69,12 @@ impl Shared {
     }
 }
 
+/// This desk's offset from UTC for the device's clock (AH-344): a relay sends its own, not the
+/// upstream's.
+fn local_utc_offset() -> Option<i32> {
+    Some(crate::operational_log::local_offset_minutes())
+}
+
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -78,8 +84,13 @@ impl Shared {
     fn current(&self) -> Option<Snapshot> {
         let now = unix_now();
         match &self.relay {
+            // The relay's offset is set by its poller, its only writer.
             Some(relay) => lock(relay).snapshot(now),
-            None => Some(lock(&self.model).snapshot(now)),
+            None => {
+                let mut model = lock(&self.model);
+                model.set_utc_offset(local_utc_offset());
+                Some(model.snapshot(now))
+            }
         }
     }
 }
@@ -306,6 +317,7 @@ fn relay(shared: &Shared, upstream: &Upstream, own: &Waker) {
         // The poll runs on a copy outside the lock, so readers never wait for the network; this
         // thread is the only writer.
         let mut copy = lock(relay).clone();
+        copy.set_utc_offset(local_utc_offset());
         let result = poll(upstream, &mut copy, unix_now(), POLL_TIMEOUT);
         *lock(relay) = copy;
         let report = match &result {

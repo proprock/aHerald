@@ -561,3 +561,30 @@ fn a_relaying_hub_shows_the_upstream_snapshot_and_not_local_events() {
     assert_eq!(snapshot.sessions.len(), 1);
     assert_eq!(snapshot.sessions[0].harness, "codex");
 }
+
+/// The host's offset from UTC rides in the snapshot for a device clock; a change, such as the
+/// switch to daylight saving, is a new revision, and without one the field is absent (AH-344).
+#[test]
+fn the_utc_offset_is_sent_and_a_change_is_a_new_revision() {
+    let mut model = Model::new(Labels::default());
+    let without = model.snapshot(T0);
+    assert_eq!(without.utc_offset, None);
+    assert!(!without.encode().contains("utc_offset"));
+
+    model.set_utc_offset(Some(60));
+    let winter = model.snapshot(T0 + 1);
+    assert_eq!(winter.utc_offset, Some(60));
+    assert!(winter.encode().contains(r#""utc_offset":60"#));
+    assert_eq!(winter.rev, without.rev + 1);
+
+    model.set_utc_offset(Some(60));
+    assert_eq!(model.snapshot(T0 + 2).rev, winter.rev);
+
+    model.set_utc_offset(Some(120));
+    let summer = model.snapshot(T0 + 3);
+    assert_eq!(summer.utc_offset, Some(120));
+    assert_eq!(summer.rev, winter.rev + 1);
+
+    model.set_utc_offset(Some(-570));
+    assert_eq!(model.snapshot(T0 + 4).utc_offset, Some(-570));
+}
