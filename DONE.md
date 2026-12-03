@@ -3,6 +3,34 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-345 — The HUD sends the session name and the folder apart.**
+  Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages (HUD-016),
+  which show both. Pull request #213 (`feature/AH-345-hud-name-folder`).
+  - `sessions[].name` (with `[hud] include_session_name`) and `sessions[].folder` (with
+    `include_folder`) replace `label`, without compatibility: the owner's Sticky is the only device.
+    `docs/hud-protocol.md`, `docs/configuration.md`, `docs/privacy.md` and the fixture follow.
+  - The three new tests failed on red (`b51ebda`) and pass on green (`fc6fe28`).
+  - 2026-12-03 **ran locally** (Ubuntu 22.04): fmt, clippy, `cargo test --workspace --all-targets`
+    (1220 passed, 0 failed, with AH-346) and the doc tests.
+  - CI on the pull request passed: build and test on windows-latest, macos-15 and ubuntu-22.04, MSRV
+    builds on all three, Format, CI gate. The package, workflow lint, dependency audit and
+    aherald-ping jobs were skipped as unaffected.
+  - 2026-12-03 **checked by hand on hardware** (reTerminal Sticky over USB, aHerald-hud firmware
+    `99f7a12`, Ubuntu 22.04): the session name and the folder show apart on Agent and the Dashboard in
+    both orientations.
+
+- [x] **AH-346 — A Claude name reported later reaches the HUD.**
+  Found on the owner's Sticky on 2026-12-03 with AH-345: after aHerald restarted, the HUD showed the
+  folder but never the session name. The name was looked up once, at the session's first event,
+  before any statusLine report. Pull request #213.
+  - Each statusLine report with a name hands it to the HUD (`hud_service::session_name`); the hub
+    wakes only when the name changed (`Model::set_name` returns whether it did).
+  - `a_name_reported_after_the_first_event_reaches_the_snapshot` and
+    `a_renamed_session_shows_its_new_name` failed on red (`35c9189`) and pass on green (`3e7a12b`).
+  - Local checks and CI as for AH-345.
+  - 2026-12-03 **checked by hand on hardware** (the same setup, the build of `3e7a12b` installed as
+    `/usr/lib/aherald/aherald`): the name shows after a restart, and a rename shows at once.
+
 - [x] **AH-344 — The HUD snapshot carries the host's offset from UTC.**
   For the Sticky's Clock page (aHerald-hud HUD-013). The owner chose on 2026-12-03 that aHerald sends
   the offset, so the device follows the computer through daylight saving. Pull request #211
