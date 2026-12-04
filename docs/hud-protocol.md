@@ -147,7 +147,7 @@ buttons last chose.
 | Field | Meaning |
 | --- | --- |
 | `id` | 1 to 4294967295, picked by the host and copied into the answer. |
-| `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather` or `settings`. It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
+| `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or `about` (firmware from HUD-023; an older one ignores it). It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
 | `view` | The page's view, 0 for the first; one past the page's last view shows the last. Without `page`, the page shown now. |
 | `orientation` | `landscape` or `portrait` holds that layout, whichever way the device stands, until `auto` hands it back to the accelerometer or the device restarts. |
 

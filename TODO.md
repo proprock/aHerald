@@ -1061,6 +1061,16 @@ AH-327, AH-328 and AH-329 when convenient.
   Acceptance: a test that holds each stop path busy shows the resident still exits within a few
   seconds of `--quit`; the flashing recipe in the docs.
 
+- [ ] **AH-351 — `--hud-show about` for the firmware's About page.**
+  Asked by the owner on 2026-12-04: aHerald-hud gained an About page (HUD-023) outside the ring;
+  the protocol names it `about` so `--hud-show` (and with it `--hud-screenshot`) reaches it. An older
+  firmware ignores the unknown name, so the protocol version stays 1. Implemented on branch
+  `feature/AH-351-hud-show-about` with `the_about_page_can_be_asked_for`.
+
+  Hand check (open): firmware with HUD-023 and the matching show name on USB, `aherald --hud-show
+  about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
+  the page.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

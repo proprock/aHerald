@@ -435,8 +435,8 @@ aherald --hud-show clock --hud-screenshot clock.png
 aherald --hud-show current --orientation auto
 ```
 
-`PAGE` is `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or
-`current`; `--view` picks the page's view (0 is the first; past the last shows the last);
+`PAGE` is `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings`,
+`about` or `current`; `--view` picks the page's view (0 is the first; past the last shows the last);
 `--orientation landscape` or `portrait` holds that layout whichever way the device stands, until
 `--orientation auto` or a restart. The command waits until the panel shows it and prints what the
 device shows; with `--hud-screenshot` it then takes the screenshot. Nothing is written to the

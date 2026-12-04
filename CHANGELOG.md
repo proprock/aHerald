@@ -20,6 +20,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   `--hud-screenshot` the screenshot is taken once it shows. USB only; needs firmware that names
   `"show"` in its hello's `caps` (aHerald-hud HUD-019). Protocol v1 gains the `show` request and its
   `shown` answer (AH-348).
+- `aherald --hud-show about` opens the HUD firmware's About page (aHerald-hud HUD-023); an older
+  firmware ignores the name (AH-351).
 
 ## [0.21.0] - 2026-12-03
 
