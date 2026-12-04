@@ -1076,11 +1076,12 @@ AH-327, AH-328 and AH-329 when convenient.
   tray reads `Claude remain: 5h — / —, 7d 15% / 17:27`, and the HUD's Claude card shows 5H as `-`
   (the snapshot has no `usage.claude.five_hour`), while Codex shows both windows. In auto mode a
   fresh statusLine quota is taken whole (`claude_usage.rs`, `Source::Auto`), so a statusLine that
-  reports only `rate_limits.seven_day` hides the endpoint's `five_hour` too. Not yet known which
-  source lacks the window: check what Claude Code's statusLine JSON carries in `rate_limits` and what
-  `/api/oauth/usage` answers at the same time (field names and the window only, no token). Then
-  decide: fill a window the statusLine lacks from the endpoint, or show that Claude reports no 5h
-  window. Acceptance: a test with a statusLine quota that has only `seven_day`; the hand check above
+  reports only `rate_limits.seven_day` hides the endpoint's `five_hour` too. Checked at 17:35 the
+  same day, by hand: `/api/oauth/usage` answered `five_hour` with `utilization` 2 and `resets_at`
+  21:29:59Z, and `seven_day` with 85 and 2026-12-05T09:59:59Z, which matches the tray's 7d (15% left,
+  17h27m); so the endpoint has the window and the statusLine quota taken in auto mode lacks it.
+  Still to learn: when Claude Code's statusLine leaves `rate_limits.five_hour` out. Fix: in auto
+  mode, fill a window the statusLine lacks from the endpoint (within its refresh interval). Acceptance: a test with a statusLine quota that has only `seven_day`; the hand check above
   shows 5h again, or says why it cannot.
 
 - [ ] **AH-357 — The tray's HUD switch does not outlive the resident.**
