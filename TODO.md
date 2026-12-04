@@ -1071,6 +1071,16 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-354 — The HUD lists one Claude session twice.**
+  Seen by the owner on 2026-12-04 (Linux, aHerald 0.21.0+a666f0a, USB, aHerald-hud firmware
+  0.2.0+05264c5): the HUD's Sessions page showed two Claude rows `main_work / aHerald-hud`, both
+  WORKS, 3m and 4m, while one Claude Code session of that name ran in that folder (its subagents and
+  a session renamed with `/rename` are candidates; not yet looked into). The firmware draws the
+  snapshot's sessions as they come, so the duplicate is in what aHerald sends. Acceptance: the cause
+  found and reproduced in a test with fixtures; one session listed once in the snapshot (and the tray,
+  if it shows the same); `cargo test` passes; on the Sticky the Sessions page lists it once. Related:
+  aHerald-hud HUD-028.
+
 - [ ] **AH-353 — On Linux every HUD request timed out waiting for the hello.**
   Found on 2026-12-04 (Ubuntu 22.04, Sticky on USB, aHerald 0.21.0 from AH-351, firmware with
   HUD-023): `--hud-show about` always ended "did not answer in time", even after replugging. strace
