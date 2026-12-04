@@ -510,3 +510,121 @@ mod screenshot {
         assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Lost));
     }
 }
+
+/// AH-348: showing a page, asked for through the hub that holds the port.
+mod show {
+    use super::*;
+    use aherald::{
+        hud_shot::Failure,
+        hud_show::{Progress, Show, Shown},
+    };
+
+    const CAPS: &str =
+        r#"{"hello":{"fw":"0.3.0","proto":[1],"w":800,"h":480,"caps":["shot","show"]}}"#;
+
+    fn hub_with(hello: &str) -> (Device, Hub) {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        device.send(hello);
+        device.snapshot(WAIT).expect("the snapshot after hello");
+        (device, hub)
+    }
+
+    /// The next request with `key` the device gets, skipping other frames.
+    fn request(device: &mut Device, key: &str) -> Option<serde_json::Value> {
+        let deadline = Instant::now() + WAIT;
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            if let Some(found) = value.get(key) {
+                return Some(found.clone());
+            }
+        }
+        None
+    }
+
+    fn outcome(hub: &Hub, id: u32, limit: Duration) -> Progress {
+        let deadline = Instant::now() + limit;
+        loop {
+            let progress = hub.show(id);
+            if progress != Progress::Pending || Instant::now() > deadline {
+                return progress;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn weather() -> Show {
+        Show::new("weather", Some("1"), Some("portrait")).unwrap()
+    }
+
+    #[test]
+    fn the_device_gets_the_request_and_its_answer_comes_back() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_show(weather()).expect("the request starts");
+        assert_eq!(hub.start_show(weather()), Err(Failure::Busy));
+        let asked = request(&mut device, "show").expect("the request");
+        assert_eq!(
+            asked,
+            serde_json::json!({"id": id, "page": "weather", "view": 1, "orientation": "portrait"})
+        );
+        // An answer to another request is not this one's.
+        device.send(&format!(
+            r#"{{"shown":{{"id":{},"page":"home","view":0,"orientation":"landscape","auto":true}}}}"#,
+            id + 1
+        ));
+        device.send(&format!(
+            r#"{{"shown":{{"id":{id},"page":"weather","view":1,"orientation":"portrait","auto":false}}}}"#
+        ));
+        let shown = Shown {
+            id,
+            page: "weather".into(),
+            view: 1,
+            orientation: "portrait".into(),
+            auto: false,
+        };
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Done(shown));
+        assert_eq!(
+            hub.show(id),
+            Progress::Failed(Failure::Lost),
+            "handed over once"
+        );
+    }
+
+    /// `--hud-show … --hud-screenshot`: the screenshot is asked for only after the page shows.
+    #[test]
+    fn a_screenshot_after_the_answer_follows_the_request() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_show(weather()).unwrap();
+        request(&mut device, "show").expect("the request");
+        device.send(&format!(
+            r#"{{"shown":{{"id":{id},"page":"weather","view":1,"orientation":"portrait","auto":false}}}}"#
+        ));
+        assert!(matches!(outcome(&hub, id, WAIT), Progress::Done(_)));
+        let shot = hub.start_shot().expect("the screenshot starts");
+        assert_eq!(
+            request(&mut device, "shot").and_then(|v| v.as_u64()),
+            Some(u64::from(shot))
+        );
+    }
+
+    #[test]
+    fn a_device_whose_hello_does_not_name_it_is_refused_at_once() {
+        let (_device, hub) =
+            hub_with(r#"{"hello":{"fw":"0.3.0","proto":[1],"w":800,"h":480,"caps":["shot"]}}"#);
+        assert_eq!(hub.start_show(weather()), Err(Failure::TooOld));
+        assert!(hub.start_shot().is_ok(), "the screenshot is still offered");
+    }
+
+    #[test]
+    fn a_device_that_goes_away_loses_the_request() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_show(weather()).unwrap();
+        request(&mut device, "show").expect("the request");
+        drop(device);
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Lost));
+    }
+}

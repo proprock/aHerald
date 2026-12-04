@@ -549,6 +549,12 @@ fn respond_with_focus(
             (Response::Accepted, Effects::default())
         }
         Request::RawOutput { source } => (raw_output(source, settings), Effects::default()),
+        Request::HudShow { show, id } => (
+            Response::HudShow {
+                show: crate::hud_service::show_reply(show, id),
+            },
+            Effects::default(),
+        ),
         Request::HudShot { id } => (
             Response::HudShot {
                 shot: crate::hud_service::shot_reply(id),

@@ -8,6 +8,7 @@ use crate::{
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
     hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
     hud_shot::{Capture, Failure, MIN_INTERVAL, Progress, ShotReply, request_frame},
+    hud_show::{self, Show, ShowReply, Shown},
     serial::{Port, Ready, Waker},
     usage_service::View,
 };
@@ -68,9 +69,25 @@ struct ShotSlot {
     open: bool,
     /// Whether the device's last hello since the port opened named screenshots; `None` before one.
     capable: Option<bool>,
+    /// The same for showing a page (AH-348).
+    show_capable: Option<bool>,
     last_id: u32,
     last_start: Option<Instant>,
     state: ShotState,
+    /// The request to show a page in flight or last finished (AH-348).
+    show: ShowState,
+}
+
+#[derive(Default)]
+enum ShowState {
+    #[default]
+    Idle,
+    /// Asked for; the worker has not sent the request yet.
+    Wanted(u32, Show, Instant),
+    /// Sent; waiting for the device's answer.
+    Waiting(u32, Instant),
+    /// Done or failed, until collected.
+    Finished(u32, hud_show::Progress),
 }
 
 #[derive(Default)]
@@ -260,6 +277,19 @@ impl Hub {
         Ok(id)
     }
 
+    /// Asks the device on the cable to show a page (AH-348); never blocks on I/O. Returns the id to
+    /// collect the answer with [`Hub::show`], or why it cannot be sent now.
+    pub fn start_show(&self, show: Show) -> Result<u32, Failure> {
+        let _ = show;
+        Err(Failure::Off)
+    }
+
+    /// Where the request to show a page `id` stands; a finished one is handed over once.
+    pub fn show(&self, id: u32) -> hud_show::Progress {
+        let _ = id;
+        hud_show::Progress::Failed(Failure::Lost)
+    }
+
     /// Where the screenshot `id` stands; a finished one is handed over once.
     pub fn shot(&self, id: u32) -> Progress {
         let mut slot = lock(&self.shared.shot);
@@ -291,7 +321,11 @@ impl Shared {
         }
         slot.open = open;
         slot.capable = None;
+        slot.show_capable = None;
         if !open {
+            if let ShowState::Wanted(id, ..) | ShowState::Waiting(id, _) = slot.show {
+                slot.show = ShowState::Finished(id, hud_show::Progress::Failed(Failure::Lost));
+            }
             let id = match &slot.state {
                 ShotState::Wanted(capture) | ShotState::Waiting(capture) => Some(capture.id()),
                 _ => None,
@@ -318,12 +352,34 @@ impl Shared {
         }
     }
 
-    /// Takes a line the device sent: a hello, or a part of a screenshot reply.
+    /// The request to show a page to send now; it then counts as sent.
+    fn show_to_send(&self) -> Option<(u32, Show)> {
+        let mut slot = lock(&self.shot);
+        match std::mem::take(&mut slot.show) {
+            ShowState::Wanted(id, show, since) => {
+                slot.show = ShowState::Waiting(id, since);
+                Some((id, show))
+            }
+            other => {
+                slot.show = other;
+                None
+            }
+        }
+    }
+
+    /// Takes a line the device sent: a hello, a part of a screenshot reply or the answer to a
+    /// request to show a page.
     fn take_line(&self, incoming: Option<Incoming>) -> bool {
         match incoming {
-            Some(Incoming::Hello { shot }) => {
-                lock(&self.shot).capable = Some(shot);
+            Some(Incoming::Hello { shot, show }) => {
+                let mut slot = lock(&self.shot);
+                slot.capable = Some(shot);
+                slot.show_capable = Some(show);
                 true
+            }
+            Some(Incoming::Shown(shown)) => {
+                self.take_shown(shown);
+                false
             }
             Some(Incoming::Shot(reply)) => {
                 let mut slot = lock(&self.shot);
@@ -337,6 +393,17 @@ impl Shared {
                 false
             }
             _ => false,
+        }
+    }
+}
+
+impl Shared {
+    fn take_shown(&self, shown: Shown) {
+        let mut slot = lock(&self.shot);
+        if let ShowState::Waiting(id, _) = slot.show
+            && shown.id == id
+        {
+            slot.show = ShowState::Finished(id, hud_show::Progress::Done(shown));
         }
     }
 }
@@ -446,6 +513,14 @@ fn work(shared: &Shared, settings: Settings) {
                 continue;
             }
             (sent, hello, last_send) = (Some(snapshot.rev), false, Instant::now());
+        }
+        if let Some((id, show)) = shared.show_to_send()
+            && open
+                .write_all(show.request_frame(id).as_bytes(), WRITE_LIMIT)
+                .is_err()
+        {
+            port = None;
+            continue;
         }
         if let Some(id) = shared.shot_to_send()
             && open
@@ -644,6 +719,23 @@ pub fn shot_reply(id: Option<u32>) -> ShotReply {
     }
 }
 
+/// The resident's answer to `--hud-show` (AH-348): `show` starts a request, `id` asks about it.
+pub fn show_reply(show: Option<Show>, id: Option<u32>) -> ShowReply {
+    let guard = running();
+    let failed = |failure| ShowReply::Failed { failure };
+    let Some(hub) = guard.as_ref() else {
+        return failed(Failure::Off);
+    };
+    match (show, id) {
+        (Some(show), None) if show.valid() => match hub.start_show(show) {
+            Ok(id) => ShowReply::Started { id },
+            Err(failure) => failed(failure),
+        },
+        (None, Some(id)) => ShowReply::from_progress(hub.show(id)),
+        _ => failed(Failure::Refused),
+    }
+}
+
 /// The state of the tray's HUD switch: `None` when `[hud]` is off (the item is then hidden).
 pub fn enabled() -> Option<bool> {
     running().as_ref().map(|hub| !hub.paused())
@@ -746,6 +838,30 @@ mod tests {
         hub.set_paused(true);
         assert_eq!(hub.start_shot(), Err(Failure::Off));
         assert_eq!(hub.shot(1), Progress::Failed(Failure::Lost));
+    }
+
+    /// AH-348: showing a page needs the same as a screenshot and says at once what is missing.
+    #[test]
+    fn showing_a_page_says_at_once_what_is_missing() {
+        let show = || Show::new("clock", None, None).unwrap();
+        assert_eq!(
+            show_reply(Some(show()), None),
+            ShowReply::Failed {
+                failure: Failure::Off
+            },
+            "no hub runs in this test process"
+        );
+        assert_eq!(quiet_hub(None).start_show(show()), Err(Failure::NoPort));
+        let absent = std::env::temp_dir()
+            .join(format!("aherald-hud-show-absent-{}", std::process::id()))
+            .join("port")
+            .to_string_lossy()
+            .into_owned();
+        let hub = quiet_hub(Some(absent));
+        assert_eq!(hub.start_show(show()), Err(Failure::NoDevice));
+        hub.set_paused(true);
+        assert_eq!(hub.start_show(show()), Err(Failure::Off));
+        assert_eq!(hub.show(1), hud_show::Progress::Failed(Failure::Lost));
     }
 
     #[test]
