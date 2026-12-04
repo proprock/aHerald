@@ -348,6 +348,15 @@ impl Cli {
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
                 }
+                "--hud-show" => {
+                    if !matches!(cli.operation, None | Some(Operation::HudScreenshot))
+                        || show_page.is_some()
+                    {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    cli.operation = Some(Operation::HudShow);
+                    show_page = Some(args.next().ok_or("--hud-show requires a page")?);
+                }
                 "--view" | "--orientation" => {
                     let slot = if arg == "--view" {
                         &mut show_view

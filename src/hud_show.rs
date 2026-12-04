@@ -59,8 +59,37 @@ impl Show {
     /// number from 0 and `orientation` `landscape`, `portrait` or `auto`. The error names the bad
     /// value.
     pub fn new(page: &str, view: Option<&str>, orientation: Option<&str>) -> Result<Self, String> {
-        let _ = (page, view, orientation);
-        Err("not yet".into())
+        let page = match page {
+            "current" => None,
+            name if PAGES.contains(&name) => Some(name.to_owned()),
+            _ => {
+                return Err(format!(
+                    "--hud-show expects current or one of: {}",
+                    PAGES.join(", ")
+                ));
+            }
+        };
+        let view = view
+            .map(|text| {
+                text.parse::<u8>()
+                    .ok()
+                    .filter(|view| *view <= MAX_VIEW)
+                    .ok_or_else(|| format!("--view expects a number from 0 to {MAX_VIEW}"))
+            })
+            .transpose()?;
+        let orientation = orientation
+            .map(|text| match text {
+                "landscape" => Ok(Layout::Landscape),
+                "portrait" => Ok(Layout::Portrait),
+                "auto" => Ok(Layout::Auto),
+                _ => Err("--orientation expects landscape, portrait or auto".to_owned()),
+            })
+            .transpose()?;
+        Ok(Self {
+            page,
+            view,
+            orientation,
+        })
     }
 
     /// Whether a request that came over IPC (untrusted input) holds only known values.
@@ -73,8 +102,18 @@ impl Show {
 
     /// The host's request frame.
     pub fn request_frame(&self, id: u32) -> String {
-        let _ = (id, frame(""));
-        String::new()
+        let mut json = format!("{{\"show\":{{\"id\":{id}");
+        if let Some(page) = &self.page {
+            json.push_str(&format!(",\"page\":\"{page}\""));
+        }
+        if let Some(view) = self.view {
+            json.push_str(&format!(",\"view\":{view}"));
+        }
+        if let Some(orientation) = self.orientation {
+            json.push_str(&format!(",\"orientation\":\"{}\"", orientation.name()));
+        }
+        json.push_str("}}");
+        frame(&json)
     }
 }
 
@@ -93,14 +132,54 @@ pub struct Shown {
 impl Shown {
     /// One line for the command line.
     pub fn describe(&self) -> String {
-        String::new()
+        let how = if self.auto {
+            "turning with the device"
+        } else {
+            "held"
+        };
+        format!(
+            "{}, view {}, {} ({how})",
+            self.page,
+            self.view,
+            self.orientation.replace('_', " ")
+        )
     }
 }
 
 /// The answer in a device's `shown` record, or `None` when it is not a valid one.
 pub fn parse_shown(value: &serde_json::Value) -> Option<Shown> {
-    let _ = value;
-    None
+    let object = value.as_object()?;
+    let id = u32::try_from(object.get("id")?.as_u64()?)
+        .ok()
+        .filter(|id| *id > 0)?;
+    let page = object.get("page")?.as_str()?;
+    // A newer firmware may have more pages; keep a plain word only.
+    if page.is_empty()
+        || page.len() > 16
+        || !page.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    {
+        return None;
+    }
+    let view = u32::try_from(object.get("view")?.as_u64()?).ok()?;
+    let orientation = object.get("orientation")?.as_str()?;
+    if ![
+        "landscape",
+        "portrait",
+        "landscape_flipped",
+        "portrait_flipped",
+    ]
+    .contains(&orientation)
+    {
+        return None;
+    }
+    let auto = object.get("auto")?.as_bool()?;
+    Some(Shown {
+        id,
+        page: page.to_owned(),
+        view,
+        orientation: orientation.to_owned(),
+        auto,
+    })
 }
 
 /// Where a request stands.
@@ -145,6 +224,20 @@ pub fn take(
     mut ask: impl FnMut(Option<u32>) -> Result<ShowReply, String>,
     mut pause: impl FnMut(Duration),
 ) -> Result<Shown, String> {
-    let _ = (ask(None), pause(POLL));
-    Err("not yet".into())
+    let id = match ask(None)? {
+        ShowReply::Started { id } => id,
+        ShowReply::Failed { failure } => return Err(failure.message().into()),
+        _ => return Err("unexpected answer from the resident".into()),
+    };
+    let polls = (ANSWER_WAIT + Duration::from_secs(3)).as_millis() / POLL.as_millis();
+    for _ in 0..polls {
+        pause(POLL);
+        match ask(Some(id))? {
+            ShowReply::Pending => {}
+            ShowReply::Done { shown } => return Ok(shown),
+            ShowReply::Failed { failure } => return Err(failure.message().into()),
+            ShowReply::Started { .. } => return Err("unexpected answer from the resident".into()),
+        }
+    }
+    Err(Failure::Timeout.message().into())
 }

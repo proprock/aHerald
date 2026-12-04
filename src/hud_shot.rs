@@ -208,7 +208,7 @@ pub fn reply_frames(id: u32, frame_data: &Frame) -> Vec<String> {
         .collect()
 }
 
-/// Why a screenshot could not be taken.
+/// Why a screenshot could not be taken, or a page not shown (AH-348).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Failure {
@@ -218,9 +218,9 @@ pub enum Failure {
     NoPort,
     /// The port is not open: no device on the cable.
     NoDevice,
-    /// The device's hello did not announce screenshots.
+    /// The device's hello did not announce the request.
     TooOld,
-    /// Another screenshot is in progress, here or on the device.
+    /// Another request of the same kind is in progress, here or on the device.
     Busy,
     /// The last one started less than [`MIN_INTERVAL`] ago.
     TooSoon,
@@ -245,14 +245,14 @@ impl Failure {
             }
             Self::NoPort => "no HUD serial port: set [hud] serial_port",
             Self::NoDevice => "no HUD device on the serial port (is it plugged in?)",
-            Self::TooOld => "the HUD firmware cannot take screenshots (update it)",
-            Self::Busy => "another HUD screenshot is in progress",
+            Self::TooOld => "the HUD firmware is too old for this request (update it)",
+            Self::Busy => "the HUD is busy with another request of this kind; try again",
             Self::TooSoon => "a HUD screenshot was just taken; try again in two seconds",
             Self::NoFrame => "the HUD has not drawn anything yet",
             Self::Refused => "the HUD refused the screenshot",
-            Self::Timeout => "the HUD did not send its screen in time (is its firmware too old?)",
+            Self::Timeout => "the HUD did not answer in time (is its firmware too old?)",
             Self::Damaged => "the HUD's screen arrived damaged; try again",
-            Self::Lost => "the HUD screenshot was lost (the device went away?)",
+            Self::Lost => "the HUD request was lost (the device went away?)",
         }
     }
 }

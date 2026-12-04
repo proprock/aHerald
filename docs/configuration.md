@@ -425,6 +425,24 @@ before an upgrade), the HUD off, no serial port or no device on it, a firmware w
 reply. One screenshot at a time, the next no sooner than 2 s after the last. The picture may show
 session names and folders; it goes only to the file you name.
 
+### Showing a page on the HUD (AH-348)
+
+With the device on its cable and the resident running, make it show a page without touching it:
+
+```
+aherald --hud-show weather --view 1 --orientation portrait
+aherald --hud-show clock --hud-screenshot clock.png
+aherald --hud-show current --orientation auto
+```
+
+`PAGE` is `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or
+`current`; `--view` picks the page's view (0 is the first; past the last shows the last);
+`--orientation landscape` or `portrait` holds that layout whichever way the device stands, until
+`--orientation auto` or a restart. The command waits until the panel shows it and prints what the
+device shows; with `--hud-screenshot` it then takes the screenshot. Nothing is written to the
+device's flash, so after a restart it shows what its buttons last chose. It needs firmware with
+aHerald-hud's HUD-019 and works only over the cable.
+
 ### Desk HUD relay for a remote workstation (AH-328)
 
 When the agents run on another computer (for example a cloud Windows workstation reached over a VPN and

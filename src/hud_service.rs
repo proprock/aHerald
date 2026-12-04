@@ -280,14 +280,53 @@ impl Hub {
     /// Asks the device on the cable to show a page (AH-348); never blocks on I/O. Returns the id to
     /// collect the answer with [`Hub::show`], or why it cannot be sent now.
     pub fn start_show(&self, show: Show) -> Result<u32, Failure> {
-        let _ = show;
-        Err(Failure::Off)
+        if self.paused() {
+            return Err(Failure::Off);
+        }
+        if !self.shared.has_port {
+            return Err(Failure::NoPort);
+        }
+        let id = {
+            let mut slot = lock(&self.shared.shot);
+            if !slot.open {
+                return Err(Failure::NoDevice);
+            }
+            if slot.show_capable == Some(false) {
+                return Err(Failure::TooOld);
+            }
+            if matches!(slot.show, ShowState::Wanted(..) | ShowState::Waiting(..)) {
+                return Err(Failure::Busy);
+            }
+            slot.last_id = slot.last_id.wrapping_add(1).max(1);
+            slot.show = ShowState::Wanted(slot.last_id, show, Instant::now());
+            slot.last_id
+        };
+        self.shared.wake();
+        Ok(id)
     }
 
     /// Where the request to show a page `id` stands; a finished one is handed over once.
     pub fn show(&self, id: u32) -> hud_show::Progress {
-        let _ = id;
-        hud_show::Progress::Failed(Failure::Lost)
+        use hud_show::Progress as Show;
+        let mut slot = lock(&self.shared.shot);
+        match &slot.show {
+            ShowState::Wanted(wanted, _, since) | ShowState::Waiting(wanted, since)
+                if *wanted == id =>
+            {
+                if since.elapsed() <= hud_show::ANSWER_WAIT {
+                    return Show::Pending;
+                }
+                slot.show = ShowState::Idle;
+                Show::Failed(Failure::Timeout)
+            }
+            ShowState::Finished(finished, _) if *finished == id => {
+                match std::mem::take(&mut slot.show) {
+                    ShowState::Finished(_, progress) => progress,
+                    _ => Show::Failed(Failure::Lost),
+                }
+            }
+            _ => Show::Failed(Failure::Lost),
+        }
     }
 
     /// Where the screenshot `id` stands; a finished one is handed over once.

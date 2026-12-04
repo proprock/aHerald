@@ -70,8 +70,11 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
         let cap = |name: &str| caps.is_some_and(|caps| caps.iter().any(|cap| cap == name));
         return Some(Incoming::Hello {
             shot: cap("shot"),
-            show: false,
+            show: cap("show"),
         });
+    }
+    if let Some(shown) = object.get("shown") {
+        return crate::hud_show::parse_shown(shown).map(Incoming::Shown);
     }
     if let Some(shot) = object.get("shot") {
         return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);
