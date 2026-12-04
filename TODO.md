@@ -1071,6 +1071,18 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-358 — Claude's 5h quota missing while the 7d one shows.**
+  Seen on 2026-12-04 at 17:30 (Linux, 0.21.0, `[claude.usage] enabled = true`, source auto): the
+  tray reads `Claude remain: 5h — / —, 7d 15% / 17:27`, and the HUD's Claude card shows 5H as `-`
+  (the snapshot has no `usage.claude.five_hour`), while Codex shows both windows. In auto mode a
+  fresh statusLine quota is taken whole (`claude_usage.rs`, `Source::Auto`), so a statusLine that
+  reports only `rate_limits.seven_day` hides the endpoint's `five_hour` too. Not yet known which
+  source lacks the window: check what Claude Code's statusLine JSON carries in `rate_limits` and what
+  `/api/oauth/usage` answers at the same time (field names and the window only, no token). Then
+  decide: fill a window the statusLine lacks from the endpoint, or show that Claude reports no 5h
+  window. Acceptance: a test with a statusLine quota that has only `seven_day`; the hand check above
+  shows 5h again, or says why it cannot.
+
 - [ ] **AH-357 — The tray's HUD switch does not outlive the resident.**
   Seen on 2026-12-04 (Linux, 0.21.0+91c55b0): the owner switched the HUD off in the tray to free the
   serial port for flashing; a resident started again (by systemd --user, after an agent hook) read
