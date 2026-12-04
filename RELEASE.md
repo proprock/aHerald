@@ -13,7 +13,7 @@ explicit go-ahead.
 2. Check the contents: every ticket in this release is closed in `DONE.md`; leftovers have
    new IDs in `TODO.md`; `CHANGELOG.md` `[Unreleased]` describes every user-visible change and
    names the known limitations. Claim no platform support that was not verified.
-3. Choose the version (Semantic Versioning; `-rc.N` for a trial run that the cask skips) and set
+3. Choose the version by the rule below (`-rc.N` for a trial run that the cask skips) and set
    it in every place at once:
    - `Cargo.toml` (`[package] version`)
    - `crates/aherald-ping/Cargo.toml` (must equal the main crate; `tests/workspace.rs` checks it)
@@ -26,6 +26,15 @@ explicit go-ahead.
    publishes exactly that section as the release notes and stops if it is missing or empty.
 5. Commit `chore(release): X.Y.Z`, push, and open a pull request. CI must pass (the `CI gate`
    check).
+
+### The version number
+
+Agreed by the owner on 2026-12-04, for aHerald and aHerald-hud alike: from `0.N.M`, a release
+with F features and B bug fixes is `0.(N+F).(M+B)`. Neither number is reset. Count the
+tickets the release ships (in `CHANGELOG.md`), from their Conventional Commit type: a `feat` ticket
+is a feature, a `fix` ticket a bug fix. A fix to a feature that ships in the same release is part
+of that feature, not a bug fix; documentation, tests, CI and chores count for nothing. Example:
+0.21.0 with six features and two fixes becomes 0.27.2.
 
 ## 2. Verify before tagging
 

@@ -531,7 +531,6 @@ P2 tasks run in the listed order; AH-266 goes last.
   leaves exactly one release; a run with a failing package job (forced on a scratch branch) leaves the first
   nightly intact; the stable `release.yml` run on the next release candidate is unchanged in behaviour.
 
-
 - [ ] **AH-289 — Program starts in tests have a 3 s bound that a loaded full run can exceed.**
   Status (2026-11-06): the bound is now `support::START_BOUND` (30 s), used by the 11 calls that run a
   program under `run_bounded*`/`capture_bounded` (`hook_log`, `config_portable`, `hooks`, `claude_hooks`,
@@ -975,74 +974,6 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
-- [ ] **AH-347 — A screenshot of the HUD over USB.**
-  Asked by the owner on 2026-12-03, so that the owner and Claude can see what the panel shows; the
-  device sends its frame only on this explicit request over the cable (agreed the same day). Depends
-  on AH-325; the firmware side is aHerald-hud's HUD-018.
-  - Protocol: `docs/hud-protocol.md`, "Screenshot (USB only)": `{"shot":<id>}` to the device, its
-    frame back in `rle1`-compressed, base64 chunks with a CRC-32 of the whole raw frame, and `"shot"`
-    in the hello's `caps`. Fixtures in `tests/fixtures/hud/shot/`, made by
-    `scripts/make-hud-shot-fixture.py`.
-  - `aherald --hud-screenshot PATH` asks the running resident over IPC (it owns the port; opening it
-    again would reset the board), polls for the result without holding the IPC listener, and writes a
-    PNG with the greys 0, 85, 170 and 255.
-  - Clear errors: aHerald not running or too old, the HUD off, no serial port, no device on it, firmware
-    without the cap, the device busy or with nothing drawn, a timeout, a damaged reply.
-  - One screenshot at a time, the next no sooner than 2 s after the last; nothing is logged or kept.
-
-  Acceptance: the decoder reads the fixture reply into the fixture frame; damaged, reordered and late
-  replies are dropped; a hub on a pseudo-terminal returns the frame while snapshots keep flowing, and
-  refuses at once for a hello without the cap; the IPC request never blocks the listener; the CLI's
-  errors are distinct; `docs/privacy.md` lists the screenshot.
-
-  Hand check (still open): with the Sticky on USB and firmware from HUD-018, the resident from this
-  branch with `[hud] serial_port` set, run `aherald --hud-screenshot shot.png` in landscape and again
-  with the device turned to portrait. Each PNG matches the panel, upright, and arrives in under about
-  5 s; agent events during the transfer still reach the panel. Record the OS, aHerald version,
-  firmware commit and times in `DONE.md`.
-
-- [ ] **AH-348 — Switch the HUD's page and orientation over USB.**
-  Asked by the owner on 2026-12-04 ("expand api a bit to be able to switch pages + orientation, it
-  makes life easier"), so that with AH-347 any page can be looked at in either orientation without
-  touching the device. Depends on AH-347; the firmware side is aHerald-hud's HUD-019.
-  - Protocol: `docs/hud-protocol.md`, "Show a page (USB only)": `{"show":{"id","page","view",
-    "orientation"}}` to the device, `{"shown":{…}}` back once the panel is refreshed, `"show"` in the
-    hello's `caps`. Fixtures in `tests/fixtures/hud/show/`.
-  - `aherald --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]` goes through the
-    running resident like `--hud-screenshot`; with `--hud-screenshot PATH` as well it shows first,
-    waits for the answer, then takes the screenshot. `PAGE` may be `current`.
-  - Same errors as the screenshot; one request in flight; nothing is written to the device's flash.
-
-  Acceptance: the request and answer fixtures are written and read; a bad page, view or orientation
-  is refused by the CLI before anything is sent; a hub on a pseudo-terminal sends the request and
-  returns the answer, refuses at once for a hello without the cap and times out; show then shoot
-  runs in that order.
-
-  Hand check (still open): firmware from HUD-019, resident from this branch. `aherald --hud-show
-  weather --view 1 --orientation portrait --hud-screenshot w.png` shows the Weather page's second
-  view in portrait on the panel and in the PNG; `--orientation auto` hands the layout back to the
-  accelerometer; a restart forgets the forced orientation. Record versions and times in `DONE.md`.
-
-- [ ] **AH-349 — The first HUD request after the device starts fails.**
-  Seen on 2026-12-04 (macOS, Sticky on USB, aHerald from AH-348 `13e1a2c`, firmware with HUD-017,
-  HUD-018 and HUD-019): nearly every first `--hud-screenshot` or `--hud-show` after the resident
-  started or the device was flashed failed ("did not answer in time" or "arrived damaged"); a retry
-  a few seconds later worked. A capture of the raw serial line showed why: opening the port resets
-  the board, its hello comes about 2 s later, a request sent before it is lost, and a screenshot
-  asked for 0.2 s after it is refused with `no_frame` (the first frame is not drawn yet); 2 s
-  after it the reply was whole. No log line was seen inside a reply.
-  - A request made before the hello since the port opened waits for it, then goes out; the time
-    limits count from then.
-  - A `no_frame` refusal is asked again, once a second, for up to 10 s from the request, before
-    the command line says so.
-  - The resident that held the port after `--quit` is AH-350.
-
-  Acceptance: a hub on a pseudo-terminal holds a screenshot and a show request until the hello and
-  then completes them; a `no_frame` refusal is asked again and the frame then arrives.
-
-  Hand check (open): flash the device or restart the resident, then at once `aherald --hud-show
-  clock --hud-screenshot c.png`: it succeeds on the first try, in both cases, three times each.
-
 - [ ] **AH-350 — A resident told to quit kept the HUD port.**
   Seen once on 2026-12-04 (macOS, resident from AH-348 `13e1a2c` started with `nohup aherald
   --resident`, `[remote]` on, `[hud] serial_port` set, the Sticky polling `GET /v1/hud` over Wi-Fi as
@@ -1061,31 +992,24 @@ AH-327, AH-328 and AH-329 when convenient.
   Acceptance: a test that holds each stop path busy shows the resident still exits within a few
   seconds of `--quit`; the flashing recipe in the docs.
 
-- [ ] **AH-351 — `--hud-show about` for the firmware's About page.**
-  Asked by the owner on 2026-12-04: aHerald-hud gained an About page (HUD-023) outside the ring;
-  the protocol names it `about` so `--hud-show` (and with it `--hud-screenshot`) reaches it. An older
-  firmware ignores the unknown name, so the protocol version stays 1. Implemented on branch
-  `feature/AH-351-hud-show-about` with `the_about_page_can_be_asked_for`.
-
-  Hand check (open): firmware with HUD-023 and the matching show name on USB, `aherald --hud-show
-  about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
-  the page.
-
-- [ ] **AH-358 — Claude's 5h quota missing while the 7d one shows.**
-  Seen on 2026-12-04 at 17:30 (Linux, 0.21.0, `[claude.usage] enabled = true`, source auto): the
-  tray reads `Claude remain: 5h — / —, 7d 15% / 17:27`, and the HUD's Claude card shows 5H as `-`
-  (the snapshot has no `usage.claude.five_hour`), while Codex shows both windows. In auto mode a
-  fresh statusLine quota is taken whole (`claude_usage.rs`, `Source::Auto`), so a statusLine that
-  reports only `rate_limits.seven_day` hides the endpoint's `five_hour` too. Checked at 17:35 the
-  same day, by hand: `/api/oauth/usage` answered `five_hour` with `utilization` 2 and `resets_at`
-  21:29:59Z, and `seven_day` with 85 and 2026-12-05T09:59:59Z, which matches the tray's 7d (15% left,
-  17h27m); so the endpoint has the window and the statusLine quota taken in auto mode lacks it.
-  A few minutes later the tray showed `5h 99% / 4:56` again with no change: the endpoint's 5h window
-  had opened at 17:30, so the statusLine quota taken was most likely the one before it, with the old
-  window expired and dropped, until Claude Code's next statusLine after the reset. Still to confirm on
-  the next window's reset. Fix: in auto
-  mode, fill a window the statusLine lacks from the endpoint (within its refresh interval). Acceptance: a test with a statusLine quota that has only `seven_day`; the hand check above
-  shows 5h again, or says why it cannot.
+- [ ] **AH-359 — Hand checks left from the release after 0.21.0.**
+  The tickets of that release (AH-347 to AH-358) closed with their tests and the hand checks seen on
+  Linux on 2026-12-04; these remain, each to be recorded in `DONE.md` with OS, versions and times:
+  1. AH-347: agent events during a screenshot still reach the panel; screenshots on macOS.
+  2. AH-348: `--hud-show weather --view 1 --orientation portrait` shows that view; a restart of the
+     device forgets a forced orientation.
+  3. AH-349: right after flashing the device and restarting the resident, the first request
+     succeeds. On Linux on 2026-12-04 one did not: `--hud-show` about 11 s after the resident
+     started, after a flash, ended "did not answer in time"; asked 15 s after, it worked each time.
+     Check whether this is AH-349's case or a new one; macOS as in AH-349.
+  4. AH-351: `--hud-show about --hud-screenshot about.png` in both orientations.
+  5. AH-352: the tray's About item and card on Windows, macOS and Linux show the commit; a release
+     build from a tag shows the tag's commit; `scripts/package-release.ps1` passes on Windows.
+  6. AH-353: on macOS a request right after the resident starts still succeeds.
+  7. AH-355: a wait's Needs you goes down within a snapshot when its card is closed, and when the
+     agent is answered.
+  8. AH-356: provision two networks, list them, forget one (with aHerald-hud HUD-034's checks).
+  9. AH-358: at the next 5-hour reset the tray and the HUD keep showing the 5-hour quota.
 
 - [ ] **AH-357 — The tray's HUD switch does not outlive the resident.**
   Seen on 2026-12-04 (Linux, 0.21.0+91c55b0): the owner switched the HUD off in the tray to free the
@@ -1096,23 +1020,6 @@ AH-327, AH-328 and AH-329 when convenient.
   for the chosen behaviour; a hand check that a restarted resident leaves the port free after the
   switch.
 
-- [ ] **AH-356 — Several Wi-Fi networks on a HUD device.**
-  Asked by the owner on 2026-12-04: the Sticky moves between places with different networks. The
-  protocol gains the hello's `"networks"` cap, `{"networks":{}}` (list, never a password) and
-  `{"forget":{"ssid":…}}`, cable only; `provision` adds or replaces a network by SSID with its own
-  URL on such firmware. `aherald --hud-networks` and `--hud-forget-wifi SSID` send them.
-  Implemented on `feature/AH-356-hud-networks` with fixture tests. The firmware side is aHerald-hud
-  HUD-034. Hand check (open): with that firmware, provision two networks, list them, forget one.
-
-- [ ] **AH-355 — A closed wait card takes the HUD's Needs you screen down.**
-  Asked by the owner on 2026-12-04: after a click closed aHerald's card for a wait, the Sticky kept
-  its Needs you screen, as the session still waited. `Queue::dismiss` now tells the HUD, and the
-  snapshot marks the session `"dismissed": true` until it moves on or waits again (protocol doc,
-  fixture `dismissed-wait.json`). Implemented with model tests on `feature/AH-355-hud-dismissed`;
-  the firmware side is aHerald-hud HUD-033. Hand check (open): with the Sticky on USB, a wait shows
-  Needs you; closing its card in aHerald takes it down within a snapshot; answering the agent
-  instead does too.
-
 - [ ] **AH-354 — The HUD lists one Claude session twice.**
   Seen by the owner on 2026-12-04 (Linux, aHerald 0.21.0+a666f0a, USB, aHerald-hud firmware
   0.2.0+05264c5): the HUD's Sessions page showed two Claude rows `main_work / aHerald-hud`, both
@@ -1122,26 +1029,6 @@ AH-327, AH-328 and AH-329 when convenient.
   found and reproduced in a test with fixtures; one session listed once in the snapshot (and the tray,
   if it shows the same); `cargo test` passes; on the Sticky the Sessions page lists it once. Related:
   aHerald-hud HUD-028.
-
-- [ ] **AH-353 — On Linux every HUD request timed out waiting for the hello.**
-  Found on 2026-12-04 (Ubuntu 22.04, Sticky on USB, aHerald 0.21.0 from AH-351, firmware with
-  HUD-023): `--hud-show about` always ended "did not answer in time", even after replugging. strace
-  of the resident showed snapshots written to the port and nothing read; a raw open as aHerald does
-  it read nothing for 8 s: opening the port does not reset the board on Linux, and the firmware says
-  hello again only after 60 s without frames. AH-349 held a request until a hello, so it never went
-  out. Fixed on `fix/AH-353-hud-no-hello`: a request waits for the hello for at most 3 s after the
-  port opened. Hand check (open): with the resident running for a while, `aherald --hud-show about
-  --hud-screenshot about.png` succeeds on the first try on Linux, and still on macOS right after the
-  resident starts.
-
-- [ ] **AH-352 — The commit in the shown version.**
-  Asked by the owner on 2026-12-04, with aHerald-hud HUD-025, so each binary can be traced to its
-  source. `build.rs` stamps the commit's first seven digits (`.dirty` when tracked files differ);
-  `--version`, the About card and the tray show `0.21.0+553862a` on every platform; the crate and
-  package versions, and the version told to Codex's app server, stay plain. The packaging and
-  release checks accept the suffix. Implemented on `feature/AH-352-commit-in-version`. Hand check
-  (open): the tray's About item and card on Windows, macOS and Linux show the commit; a release
-  build from a tag shows the tag's commit, and `scripts/package-release.ps1` passes on Windows.
 
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
