@@ -644,3 +644,40 @@ fn the_utc_offset_is_sent_and_a_change_is_a_new_revision() {
     model.set_utc_offset(Some(-570));
     assert_eq!(model.snapshot(T0 + 4).utc_offset, Some(-570));
 }
+
+#[test]
+fn a_closed_wait_is_marked_dismissed_until_the_session_moves_on() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::PermissionRequired, "s1"), T0);
+    let before = model.snapshot(T0);
+    assert!(!before.sessions[0].dismissed);
+    assert!(!before.encode().contains("dismissed"));
+    assert!(model.dismiss(&Source::ClaudeHook, "s1"));
+    let closed = model.snapshot(T0 + 1);
+    assert_eq!(states(&closed), [State::NeedsYou]);
+    assert!(closed.sessions[0].dismissed);
+    assert!(closed.encode().contains("\"dismissed\":true"));
+    assert!(closed.rev > before.rev);
+    model.observe(&activity("s1"), T0 + 2);
+    assert!(!model.snapshot(T0 + 2).sessions[0].dismissed);
+}
+
+#[test]
+fn a_new_wait_after_a_closed_one_is_not_dismissed() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&claude(Kind::PermissionRequired, "s1"), T0);
+    assert!(model.dismiss(&Source::ClaudeHook, "s1"));
+    model.observe(&claude(Kind::InputRequired, "s1"), T0 + 1);
+    assert!(!model.snapshot(T0 + 1).sessions[0].dismissed);
+}
+
+#[test]
+fn closing_a_card_of_a_session_that_does_not_wait_changes_nothing() {
+    let mut model = Model::new(Labels::default());
+    model.observe(&activity("s1"), T0);
+    assert!(!model.dismiss(&Source::ClaudeHook, "s1"));
+    assert!(!model.dismiss(&Source::ClaudeHook, "unknown"));
+    model.observe(&claude(Kind::PermissionRequired, "s2"), T0);
+    assert!(!model.dismiss(&Source::CodexHook, "s2"));
+    assert!(model.snapshot(T0).sessions.iter().all(|s| !s.dismissed));
+}

@@ -43,6 +43,10 @@ pub struct Session {
     pub folder: Option<String>,
     pub state: State,
     pub since: i64,
+    /// A `needs_you` session whose card was closed in aHerald (AH-355): the device does not take
+    /// its screen over for it. Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dismissed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +226,11 @@ impl Model {
         }
     }
 
+    /// Marks a waiting session's card as closed in aHerald (AH-355); returns whether it changed.
+    pub fn dismiss(&mut self, _source: &Source, _session_id: &str) -> bool {
+        false
+    }
+
     /// Sets or clears the known name of a session, as `include_session_name` allows; returns
     /// whether it changed.
     pub fn set_name(&mut self, harness: &str, session_id: &str, name: Option<&str>) -> bool {
@@ -325,6 +334,7 @@ impl Model {
                     folder: t.folder.clone().filter(|_| self.labels.folder),
                     state,
                     since,
+                    dismissed: false,
                 }
             })
             .collect();
