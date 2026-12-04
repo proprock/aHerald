@@ -1023,6 +1023,29 @@ AH-327, AH-328 and AH-329 when convenient.
   view in portrait on the panel and in the PNG; `--orientation auto` hands the layout back to the
   accelerometer; a restart forgets the forced orientation. Record versions and times in `DONE.md`.
 
+- [ ] **AH-349 — The first HUD request after the device starts fails.**
+  Seen on 2026-12-04 (macOS, Sticky on USB, aHerald from AH-348 `13e1a2c`, firmware with HUD-017,
+  HUD-018 and HUD-019): nearly every first `--hud-screenshot` or `--hud-show` after the resident
+  started or the device was flashed failed ("did not answer in time" or "arrived damaged"); a retry
+  a few seconds later worked. A capture of the raw serial line showed why: opening the port resets
+  the board, its hello comes about 2 s later, a request sent before it is lost, and a screenshot
+  asked for 0.2 s after it is refused with `no_frame` (the first frame is not drawn yet); 2 s
+  after it the reply was whole. No log line was seen inside a reply.
+  - A request made before the hello since the port opened waits for it, then goes out; the time
+    limits count from then.
+  - A `no_frame` refusal is asked again, once a second, for up to 10 s from the request, before
+    the command line says so.
+  - Also seen once: a resident held the port but no longer answered IPC (`--quit` said it was not
+    running), so flashing failed until it was killed; and right after `--quit` a new resident
+    took the port within 2 s, probably started by a hook. Not reproduced yet; investigate here or
+    split into its own ticket.
+
+  Acceptance: a hub on a pseudo-terminal holds a screenshot and a show request until the hello and
+  then completes them; a `no_frame` refusal is asked again and the frame then arrives.
+
+  Hand check (open): flash the device or restart the resident, then at once `aherald --hud-show
+  clock --hud-screenshot c.png`: it succeeds on the first try, in both cases, three times each.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.
