@@ -213,6 +213,16 @@ impl Hub {
         self.shared.wake();
     }
 
+    /// Marks a waiting session's card as closed in aHerald (AH-355); never blocks on I/O.
+    pub fn dismissed(&self, source: &crate::events::Source, session_id: &str) {
+        if self.shared.relay.is_some() {
+            return;
+        }
+        if lock(&self.shared.model).dismiss(source, session_id) {
+            self.shared.wake();
+        }
+    }
+
     /// Takes a session's name as its harness reported it after the first lookup, such as a Claude
     /// name from a later statusLine report or a rename (AH-346); never blocks on I/O.
     pub fn session_name(&self, harness: &str, session_id: &str, name: &str) {
@@ -797,6 +807,13 @@ pub fn stop() {
 pub fn observe(event: &Event) {
     if let Some(hub) = running().as_ref() {
         hub.observe(event);
+    }
+}
+
+/// Tells the HUD, if it runs, that a session's wait card was closed (AH-355).
+pub fn dismissed(source: &crate::events::Source, session_id: &str) {
+    if let Some(hub) = running().as_ref() {
+        hub.dismissed(source, session_id);
     }
 }
 

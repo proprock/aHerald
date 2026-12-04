@@ -25,6 +25,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 - `--version`, the About card and the tray name the commit a binary was built from, as semver
   build metadata: `aHerald 0.21.0+553862a`, with `.dirty` when tracked files differed from it; the
   package version stays plain (AH-352).
+- Closing a wait card in aHerald marks that session `"dismissed": true` in the HUD snapshot, so
+  firmware that knows the field (aHerald-hud HUD-033) takes its Needs you screen down too (AH-355).
 
 ### Fixed
 - `--hud-show` and `--hud-screenshot` on Linux timed out every time: opening the port there does not

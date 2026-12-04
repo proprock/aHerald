@@ -481,6 +481,16 @@ impl Queue {
             return;
         }
         let i = self.selected_index();
+        // A closed wait card no longer takes the HUD's screen over (AH-355).
+        if let Some(entry) = self.items.iter().find(|e| Some(e.id) == self.selected)
+            && matches!(
+                entry.event.kind,
+                Kind::PermissionRequired | Kind::InputRequired
+            )
+            && let Some(session_id) = &entry.event.session_id
+        {
+            crate::hud_service::dismissed(&entry.event.source, session_id);
+        }
         self.items.retain(|e| Some(e.id) != self.selected);
         self.selected = self
             .items

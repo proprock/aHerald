@@ -44,6 +44,7 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `sessions[].folder` | Optional, cleaned and cut the same way: the session's folder name, only with `[hud] include_folder = true`. Both may be present (AH-345; until then one `label` carried the name or else the folder). |
 | `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
+| `sessions[].dismissed` | Optional, only `true` and only on a `needs_you` session: its wait card was closed in aHerald, so the device does not take its screen over for it and ends a takeover it shows for it (AH-355). Cleared when the session moves on or waits again. An older device ignores it. |
 | `more` | Present only when sessions were dropped to keep the size cap: how many. |
 | `usage.<agent>` | What the tray menu's usage line of that agent shows (AH-334). An agent the tray does not list is absent. |
 | `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent. |

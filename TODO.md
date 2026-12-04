@@ -1071,6 +1071,15 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-355 — A closed wait card takes the HUD's Needs you screen down.**
+  Asked by the owner on 2026-12-04: after a click closed aHerald's card for a wait, the Sticky kept
+  its Needs you screen, as the session still waited. `Queue::dismiss` now tells the HUD, and the
+  snapshot marks the session `"dismissed": true` until it moves on or waits again (protocol doc,
+  fixture `dismissed-wait.json`). Implemented with model tests on `feature/AH-355-hud-dismissed`;
+  the firmware side is aHerald-hud HUD-033. Hand check (open): with the Sticky on USB, a wait shows
+  Needs you; closing its card in aHerald takes it down within a snapshot; answering the agent
+  instead does too.
+
 - [ ] **AH-354 — The HUD lists one Claude session twice.**
   Seen by the owner on 2026-12-04 (Linux, aHerald 0.21.0+a666f0a, USB, aHerald-hud firmware
   0.2.0+05264c5): the HUD's Sessions page showed two Claude rows `main_work / aHerald-hud`, both

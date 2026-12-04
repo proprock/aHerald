@@ -132,6 +132,9 @@ struct Tracked {
     name: Option<String>,
     /// Whether the session was offered for a name lookup.
     offered: bool,
+    /// Its wait card was closed in aHerald (AH-355); cleared when the session moves on or waits
+    /// again.
+    dismissed: bool,
     /// `Done` here may read `Idle` in a snapshot, by age.
     state: State,
     since: i64,
@@ -210,6 +213,7 @@ impl Model {
                     folder: None,
                     name: None,
                     offered: false,
+                    dismissed: false,
                     state,
                     since: now,
                 });
@@ -220,6 +224,8 @@ impl Model {
         if let Some(folder) = &event.folder {
             session.folder = Some(clean(folder));
         }
+        // A new wait is a new card; any other state ends the wait.
+        session.dismissed = false;
         if session.state != state {
             session.state = state;
             session.since = now;
@@ -227,8 +233,21 @@ impl Model {
     }
 
     /// Marks a waiting session's card as closed in aHerald (AH-355); returns whether it changed.
-    pub fn dismiss(&mut self, _source: &Source, _session_id: &str) -> bool {
-        false
+    pub fn dismiss(&mut self, source: &Source, session_id: &str) -> bool {
+        let Some(harness) = harness(source) else {
+            return false;
+        };
+        match self
+            .sessions
+            .iter_mut()
+            .find(|s| s.harness == harness && s.session_id == session_id)
+        {
+            Some(session) if session.state == State::NeedsYou && !session.dismissed => {
+                session.dismissed = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Sets or clears the known name of a session, as `include_session_name` allows; returns
@@ -334,7 +353,7 @@ impl Model {
                     folder: t.folder.clone().filter(|_| self.labels.folder),
                     state,
                     since,
-                    dismissed: false,
+                    dismissed: t.dismissed && state == State::NeedsYou,
                 }
             })
             .collect();
