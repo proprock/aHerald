@@ -1,0 +1,1 @@
+AHUD1 0a7320bb {"networks":[{"ssid":"Home","url":"http://192.168.1.10:47821","open":false},{"ssid":"Office guest","url":"http://10.0.0.5:47821","open":true}]}

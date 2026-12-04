@@ -22,6 +22,12 @@ pub enum Incoming {
     Shot(crate::hud_shot::Reply),
     /// The answer to a request to show a page.
     Shown(crate::hud_show::Shown),
+    /// The saved Wi-Fi networks (AH-356), never with a password.
+    Networks(Vec<crate::hud_networks::Saved>),
+    /// The answer to a request to forget a network (AH-356).
+    Forgotten {
+        ok: bool,
+    },
 }
 
 /// IEEE 802.3 CRC-32, as `zlib.crc32`.
