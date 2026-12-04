@@ -223,3 +223,45 @@ pub fn raw_output(cli: &Cli) -> Result<(), String> {
         _ => Err("the running aHerald does not support --raw-output (restart it)".into()),
     }
 }
+
+/// `--hud-screenshot PATH`: the running resident, which holds the serial port, asks the HUD for its
+/// screen; this process polls for it and writes the PNG.
+pub fn hud_screenshot(cli: &Cli) -> Result<(), String> {
+    use aherald::ipc::{Request, Response, pipe};
+    use std::time::Duration;
+    config_path(cli)?;
+    let path = cli
+        .screenshot
+        .clone()
+        .ok_or("--hud-screenshot requires a file path")?;
+    let scope = aherald::local::Scope::current("resident")?;
+    let ask = |id| match pipe::request_if_running(
+        &scope,
+        &Request::HudShot { id },
+        Duration::from_millis(1000),
+    ) {
+        Ok(Response::HudShot { shot }) => Ok(shot),
+        Ok(_) => Err(too_old()),
+        // An older resident cannot read the request and drops the connection; one that answers
+        // its status is running.
+        Err(_) => Err(
+            match pipe::request_if_running(&scope, &Request::Status, Duration::from_millis(300)) {
+                Ok(_) => too_old(),
+                Err(_) => "aHerald is not running (start it with [hud] serial_port set)".into(),
+            },
+        ),
+    };
+    let frame = aherald::hud_shot::take(ask, std::thread::sleep)?;
+    aherald::hud_shot::save_png(&frame, &path)?;
+    eprintln!(
+        "aHerald: HUD screenshot {} x {} written to {}",
+        frame.width(),
+        frame.height(),
+        path.display()
+    );
+    Ok(())
+}
+
+fn too_old() -> String {
+    "the running aHerald does not support --hud-screenshot (restart it)".into()
+}

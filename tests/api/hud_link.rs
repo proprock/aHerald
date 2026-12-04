@@ -23,8 +23,35 @@ fn a_hello_frame_is_read() {
     let line = frame(json);
     assert_eq!(
         parse_line(line.trim_end().as_bytes()),
-        Some(Incoming::Hello)
+        Some(Incoming::Hello { shot: false })
     );
+}
+
+/// AH-347: a hello names in `caps` whether the device takes screenshots; one without `caps` (firmware
+/// before HUD-018) does not.
+#[test]
+fn a_hello_names_whether_the_device_takes_screenshots() {
+    for (json, shot) in [
+        (
+            r#"{"hello":{"fw":"0.3.0","proto":[1],"w":800,"h":480,"caps":["shot"]}}"#,
+            true,
+        ),
+        (
+            r#"{"hello":{"fw":"0.3.0","proto":[1],"w":800,"h":480,"caps":["other"]}}"#,
+            false,
+        ),
+        (
+            r#"{"hello":{"fw":"0.3.0","proto":[1],"caps":"shot"}}"#,
+            false,
+        ),
+    ] {
+        let line = frame(json);
+        assert_eq!(
+            parse_line(line.trim_end().as_bytes()),
+            Some(Incoming::Hello { shot }),
+            "{json}"
+        );
+    }
 }
 
 #[test]

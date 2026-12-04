@@ -7,7 +7,8 @@ is built by `src/hud.rs` (AH-324). The transports are added by AH-325 (USB seria
 within the size cap. Background: [notes/hud-sticky-research.md](notes/hud-sticky-research.md).
 
 The protocol carries one read-only snapshot of aHerald's state to a desk device. The device can only
-announce itself and read. It can never answer an agent, dismiss a card or send a command.
+announce itself, read, and send back the frame it shows when the user asks for a screenshot over the
+cable. It can never answer an agent, dismiss a card or send a command.
 
 ## Snapshot
 
@@ -65,12 +66,66 @@ most 32 sessions and forgets the one with the oldest `since` first.
   lowercase hex digits. A frame whose CRC or JSON fails is dropped. Lines without the `AHUD1 ` prefix
   are the device's log and are ignored.
 - Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
-  again when 3 heartbeats are missed. The host answers with the current snapshot.
+  again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
+  list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
+  screenshot (AH-347). A hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
-- Nothing else exists. The host ignores anything it receives except `hello`, and `provisioned` while
-  `--hud-provision` waits for it (see Provisioning).
+  - `AHUD1 <crc32> {"shot":<id>}` when the user runs `aherald --hud-screenshot` (see Screenshot).
+- Nothing else exists. The host ignores anything it receives except `hello`, `shot` replies to its
+  own request, and `provisioned` while `--hud-provision` waits for it (see Provisioning).
+
+## Screenshot (USB only)
+
+`aherald --hud-screenshot out.png` asks the device on the cable for the frame it shows and writes it
+as a PNG (AH-347). It exists only on the serial link: never over Wi-Fi or a relay, and a device answers
+it only on the cable. A device that announced `"shot"` in its hello's `caps` takes it; aHerald refuses
+at once ("firmware too old") when the last hello since the port opened had no such cap, and otherwise
+sends the request and waits.
+
+- Host to device: `{"shot":<id>}`. `<id>` is an integer from 1 to 4294967295 that the host picks; the
+  device copies it into every reply, so a reply to an earlier request is told apart.
+- Device to host, when it has nothing drawn yet or is still sending an earlier screenshot:
+  `{"shot":{"id":<id>,"error":"no_frame"}}` or `{"shot":{"id":<id>,"error":"busy"}}`.
+- Otherwise `n` chunk records in order, `i` = 0 … `n`−1, possibly between other lines of the device:
+
+  ```json
+  {"shot":{"id":7,"w":800,"h":480,"enc":"rle1","crc":"5d1e0b7a","i":0,"n":3,"d":"<base64>"}}
+  ```
+
+| Field | Meaning |
+| --- | --- |
+| `w`, `h` | The frame as the reader sees it: 800 × 480 in landscape, 480 × 800 in portrait, whichever way the device stands. 1 to 800 each. |
+| `enc` | `rle1`, the only compression (below). The host refuses any other. |
+| `crc` | IEEE CRC-32 of the whole raw frame (below), 8 lowercase hex digits. |
+| `i`, `n` | The chunk's index and the number of chunks, 1 to 64. |
+| `d` | One piece of the compressed frame in standard base64 (RFC 4648, with padding). Every piece but the last holds exactly 2304 bytes (3072 base64 characters), so a frame line stays under the device's 4096-byte line limit. |
+
+`w`, `h`, `enc`, `crc` and `n` are the same in every chunk of one reply.
+
+**Raw frame.** As Seeed's `Canvas` stores it: `h` rows of `(w + 3) / 4` bytes, four pixels a byte,
+the leftmost pixel in the two most significant bits. A pixel is 0 black, 1 dark grey, 2 light grey or 3
+white; aHerald writes them as the greys 0, 85, 170 and 255. Bits past `w` at the end of a row carry no
+pixel and are ignored (but counted in `crc`).
+
+**`rle1`.** A sequence of packets that decompresses to exactly `h × ((w + 3) / 4)` bytes. A header
+byte `c` from `0x00` to `0x7f` is followed by `c + 1` bytes taken as they are; `c` from `0x80` to
+`0xff` is followed by one byte that repeats `c − 0x80 + 2` times (2 to 129). A screen that is mostly
+white shrinks to a few kilobytes. The reference encoder writes a run packet for 3 or more equal bytes
+and literals otherwise (`scripts/make-hud-shot-fixture.py`); any valid packet sequence is accepted.
+
+**Host rules.** The host keeps at most one screenshot in flight and starts the next no sooner than
+2 s after the last one started. It drops the whole reply, and reports it damaged, when a chunk comes
+out of order, a field disagrees, a piece is not base64 or too long, the decompressed size is wrong or
+the CRC fails. It gives up when no chunk came 3 s after the request, or 2 s after the last chunk, or
+30 s after the request in all. At 115200 baud a typical screen takes 1–3 s, an incompressible one
+about 12 s. A frame line that fails its own CRC is dropped as usual, which leaves a gap and so drops
+the reply.
+
+Fixtures: [`tests/fixtures/hud/shot/`](../tests/fixtures/hud/shot/) holds a 158 × 120 frame
+(`frame.pgm`), the request (`request.txt`) and the two-chunk reply the reference encoder writes for it
+(`reply.txt`), made by `scripts/make-hud-shot-fixture.py`.
 
 ## Wi-Fi (HTTP on the `[remote]` listener)
 

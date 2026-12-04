@@ -10,8 +10,15 @@ pub const MAX_LINE: usize = 4096;
 /// What a device may send.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
-    Hello,
-    Provisioned { ok: bool },
+    /// `shot`: its `caps` name screenshots (AH-347).
+    Hello {
+        shot: bool,
+    },
+    Provisioned {
+        ok: bool,
+    },
+    /// A reply to a screenshot request.
+    Shot(crate::hud_shot::Reply),
 }
 
 /// IEEE 802.3 CRC-32, as `zlib.crc32`.
@@ -55,11 +62,15 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
     }
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let object = value.as_object()?;
-    if object
-        .get("hello")
-        .is_some_and(serde_json::Value::is_object)
-    {
-        return Some(Incoming::Hello);
+    if let Some(hello) = object.get("hello").filter(|h| h.is_object()) {
+        let shot = hello
+            .get("caps")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|caps| caps.iter().any(|cap| cap == "shot"));
+        return Some(Incoming::Hello { shot });
+    }
+    if let Some(shot) = object.get("shot") {
+        return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);
     }
     let ok = object.get("provisioned")?.as_bool()?;
     Some(Incoming::Provisioned { ok })

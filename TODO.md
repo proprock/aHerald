@@ -975,6 +975,32 @@ AH-327, AH-328 and AH-329 when convenient.
 
   Acceptance: the registry pull request is merged and the card is listed on the Firmware page.
 
+- [ ] **AH-347 — A screenshot of the HUD over USB.**
+  Asked by the owner on 2026-12-03, so that the owner and Claude can see what the panel shows; the
+  device sends its frame only on this explicit request over the cable (agreed the same day). Depends
+  on AH-325; the firmware side is aHerald-hud's HUD-018.
+  - Protocol: `docs/hud-protocol.md`, "Screenshot (USB only)": `{"shot":<id>}` to the device, its
+    frame back in `rle1`-compressed, base64 chunks with a CRC-32 of the whole raw frame, and `"shot"`
+    in the hello's `caps`. Fixtures in `tests/fixtures/hud/shot/`, made by
+    `scripts/make-hud-shot-fixture.py`.
+  - `aherald --hud-screenshot PATH` asks the running resident over IPC (it owns the port; opening it
+    again would reset the board), polls for the result without holding the IPC listener, and writes a
+    PNG with the greys 0, 85, 170 and 255.
+  - Clear errors: aHerald not running or too old, the HUD off, no serial port, no device on it, firmware
+    without the cap, the device busy or with nothing drawn, a timeout, a damaged reply.
+  - One screenshot at a time, the next no sooner than 2 s after the last; nothing is logged or kept.
+
+  Acceptance: the decoder reads the fixture reply into the fixture frame; damaged, reordered and late
+  replies are dropped; a hub on a pseudo-terminal returns the frame while snapshots keep flowing, and
+  refuses at once for a hello without the cap; the IPC request never blocks the listener; the CLI's
+  errors are distinct; `docs/privacy.md` lists the screenshot.
+
+  Hand check (still open): with the Sticky on USB and firmware from HUD-018, the resident from this
+  branch with `[hud] serial_port` set, run `aherald --hud-screenshot shot.png` in landscape and again
+  with the device turned to portrait. Each PNG matches the panel, upright, and arrives in under about
+  5 s; agent events during the transfer still reach the panel. Record the OS, aHerald version,
+  firmware commit and times in `DONE.md`.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

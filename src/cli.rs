@@ -27,6 +27,7 @@ pub enum Operation {
     InstallHooks,
     UninstallHooks,
     RawOutput,
+    HudScreenshot,
     /// Internal: the resident process that a launcher started (`--resident-child SCOPE --config PATH`).
     ResidentChild,
     /// Internal: the process that shows one card (`--display-child --config PATH`, event on stdin).
@@ -97,6 +98,8 @@ pub struct Cli {
     pub ended: bool,
     /// What `--raw-output` asks the resident for.
     pub raw_source: Option<crate::ipc::RawSource>,
+    /// Where `--hud-screenshot` writes the PNG.
+    pub screenshot: Option<PathBuf>,
 }
 
 /// The text of `--help`, grouped by purpose. Every public flag appears here; the internal
@@ -128,6 +131,8 @@ pub fn help() -> &'static str {
         "  --hud-provision                 Give the HUD device on [hud] serial_port the Wi-Fi network (typed\n",
         "                                  at a prompt), the address to poll and the HUD token. Stop the\n",
         "                                  resident first if it holds the port.\n",
+        "  --hud-screenshot PATH           Ask the HUD device on the serial cable, through the running\n",
+        "                                  resident, for the screen it shows and write it to PATH as a PNG.\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -318,6 +323,13 @@ impl Cli {
                     let name = args.next().ok_or("--install-hooks requires an agent")?;
                     cli.hooks_agent = Some(Agent::from_name(&name).ok_or("unknown agent")?);
                 }
+                "--hud-screenshot" => {
+                    if cli.operation.replace(Operation::HudScreenshot).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-screenshot requires a file path")?;
+                    cli.screenshot = Some(PathBuf::from(path));
+                }
                 "--raw-output" => {
                     if cli.operation.replace(Operation::RawOutput).is_some() {
                         return Err("conflicting explicit operations".into());
@@ -430,6 +442,7 @@ impl Cli {
                     | Operation::Demo
                     | Operation::RemoteInfo
                     | Operation::HudProvision
+                    | Operation::HudScreenshot
             )
         ) && cli.mode.is_some()
         {
@@ -636,6 +649,7 @@ mod tests {
         ("--help", &["--help"]),
         ("--hook", &["--hook"]),
         ("--hud-provision", &["--hud-provision"]),
+        ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         (
             "--hooks-file",
             &["--install-hooks", "claude", "--hooks-file", "settings.json"],

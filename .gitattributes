@@ -8,3 +8,5 @@
 *.png binary
 *.wav binary
 *.webp binary
+*.pgm binary
+tests/fixtures/hud/shot/*.txt text eol=lf
