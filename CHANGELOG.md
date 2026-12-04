@@ -1,14 +1,20 @@
 # Changelog
 
 All notable changes to aHerald are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
-[Semantic Versioning](https://semver.org/). Ticket IDs refer to `DONE.md`.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Up to 0.21.0 versions followed
+[Semantic Versioning](https://semver.org/); from 0.27.3 they follow the rule in `RELEASE.md` (0.N.M
+becomes 0.(N+F).(M+B) for F features and B bug fixes). Ticket IDs refer to `DONE.md`.
 
 Before tagging a release, rename `Unreleased` to the version and date, for example
 `## [0.1.0] - 2026-11-01`, and add its compare link at the bottom; the release workflow
 publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
+
+## [0.27.3] - 2026-12-04
+
+The HUD features need aHerald-hud 0.20.1 on the device; with older firmware they are refused with a
+clear error and the rest works.
 
 ### Added
 - `aherald --hud-screenshot PATH`: the running resident asks the HUD device on the serial cable for the
@@ -667,7 +673,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.27.3...HEAD
+[0.27.3]: https://github.com/proprock/aHerald/compare/v0.21.0...v0.27.3
 [0.21.0]: https://github.com/proprock/aHerald/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/proprock/aHerald/compare/v0.18.0...v0.20.0
 [0.18.0]: https://github.com/proprock/aHerald/compare/v0.17.0...v0.18.0
