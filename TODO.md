@@ -1080,7 +1080,10 @@ AH-327, AH-328 and AH-329 when convenient.
   same day, by hand: `/api/oauth/usage` answered `five_hour` with `utilization` 2 and `resets_at`
   21:29:59Z, and `seven_day` with 85 and 2026-12-05T09:59:59Z, which matches the tray's 7d (15% left,
   17h27m); so the endpoint has the window and the statusLine quota taken in auto mode lacks it.
-  Still to learn: when Claude Code's statusLine leaves `rate_limits.five_hour` out. Fix: in auto
+  A few minutes later the tray showed `5h 99% / 4:56` again with no change: the endpoint's 5h window
+  had opened at 17:30, so the statusLine quota taken was most likely the one before it, with the old
+  window expired and dropped, until Claude Code's next statusLine after the reset. Still to confirm on
+  the next window's reset. Fix: in auto
   mode, fill a window the statusLine lacks from the endpoint (within its refresh interval). Acceptance: a test with a statusLine quota that has only `seven_day`; the hand check above
   shows 5h again, or says why it cannot.
 
