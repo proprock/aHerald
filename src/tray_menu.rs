@@ -88,7 +88,7 @@ pub fn items(state: &MenuState) -> Vec<Item> {
         ref claude,
     } = *state;
     let (codex, claude) = (codex.as_deref(), claude.as_deref());
-    let version = format!("aHerald v{}", crate::VERSION);
+    let version = format!("aHerald v{}", crate::shown_version());
     // Alphabetical by agent name.
     let usage = [
         (Command::ClaudeSummary, claude),
@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(item(&list, Command::Apply).label, "Apply");
         assert_eq!(
             item(&list, Command::About).label,
-            format!("aHerald v{}", crate::VERSION)
+            format!("aHerald v{}", crate::shown_version())
         );
         assert!(!item(&list, Command::About).checked);
     }

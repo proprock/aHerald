@@ -15,6 +15,40 @@ fn copy_directory(source: &Path, destination: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Runs git in the crate's directory; its trimmed output, or `None` when git is missing or fails.
+fn git(args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git").args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// The commit for the shown version (AH-352): its first seven digits, `.dirty` after them when
+/// tracked files differ from it; empty without git (a source archive). The script runs again when
+/// HEAD moves, the index changes or a source file does, so the stamp follows commits and edits.
+fn commit() -> String {
+    let Some(hash) = git(&["rev-parse", "--short=7", "HEAD"])
+        .filter(|hash| !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+    else {
+        return String::new();
+    };
+    if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
+        for file in ["HEAD", "logs/HEAD", "index"] {
+            let path = Path::new(&dir).join(file);
+            if path.exists() {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+    for path in ["src", "crates", "Cargo.toml", "Cargo.lock", "build.rs"] {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
+        .is_some_and(|changes| !changes.is_empty());
+    if dirty { format!("{hash}.dirty") } else { hash }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Stamp the build time into the binary for `--version` and the About card.
     // SOURCE_DATE_EPOCH keeps reproducible builds reproducible: CI and release builds set it to the
@@ -33,6 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .unwrap_or(0);
     println!("cargo:rustc-env=AHERALD_BUILD_UNIX={built}");
+    println!("cargo:rustc-env=AHERALD_COMMIT={}", commit());
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=resources/windows/aherald.rc");
     println!("cargo:rerun-if-changed=resources/windows/aherald.ico");

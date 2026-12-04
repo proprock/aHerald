@@ -151,13 +151,23 @@ pub use unsupported::resident;
 
 pub const NAME: &str = "aHerald";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The commit this binary was built from, `553862a` or `553862a.dirty`; empty without git (AH-352).
-pub const COMMIT: &str = "";
+/// The commit this binary was built from, `553862a`, or `553862a.dirty` when tracked files differed
+/// from it; empty without git (stamped by `build.rs`, AH-352).
+pub const COMMIT: &str = env!("AHERALD_COMMIT");
 
-/// `0.21.0+553862a`: the version and the commit, as `--version`, the About card and the tray show it.
+/// `0.21.0+553862a`: the version and the commit as semver build metadata, which version
+/// comparisons ignore; the plain version without a commit.
 pub fn display_version(version: &str, commit: &str) -> String {
-    let _ = commit;
-    version.to_owned()
+    if commit.is_empty() {
+        version.to_owned()
+    } else {
+        format!("{version}+{commit}")
+    }
+}
+
+/// This binary's version as `--version`, the About card and the tray show it.
+pub fn shown_version() -> String {
+    display_version(VERSION, COMMIT)
 }
 
 /// Unix milliseconds when this binary was built (stamped by `build.rs`).
@@ -190,13 +200,18 @@ pub fn build_age_text() -> String {
 
 /// The `--version` line.
 pub fn version_line() -> String {
-    format!("{NAME} {VERSION} (built {})", build_stamp(build_unix_ms()))
+    format!(
+        "{NAME} {} (built {})",
+        shown_version(),
+        build_stamp(build_unix_ms())
+    )
 }
 
 /// Text of the tray's About card: heading line, then the body in the usage-card format.
 pub fn about_card_text() -> String {
     format!(
-        "{NAME}\nVersion {VERSION}\n{}\nNotification companion for coding agents.\nMIT license.",
+        "{NAME}\nVersion {}\n{}\nNotification companion for coding agents.\nMIT license.",
+        shown_version(),
         build_age_text()
     )
 }

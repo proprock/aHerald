@@ -362,7 +362,7 @@ mod tests {
                 GetMenuState(menu.0, PAUSE as u32, MF_BYCOMMAND) & MF_CHECKED.0,
                 0
             );
-            let version = format!("aHerald v{}", crate::VERSION);
+            let version = format!("aHerald v{}", crate::shown_version());
             for (id, expected) in [
                 (SUMMARY, "unavailable"),
                 (VISUAL, "Pop-up"),

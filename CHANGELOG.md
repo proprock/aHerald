@@ -22,6 +22,9 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   `shown` answer (AH-348).
 - `aherald --hud-show about` opens the HUD firmware's About page (aHerald-hud HUD-023); an older
   firmware ignores the name (AH-351).
+- `--version`, the About card and the tray name the commit a binary was built from, as semver
+  build metadata: `aHerald 0.21.0+553862a`, with `.dirty` when tracked files differed from it; the
+  package version stays plain (AH-352).
 
 ### Fixed
 - `--hud-show` and `--hud-screenshot` on Linux timed out every time: opening the port there does not

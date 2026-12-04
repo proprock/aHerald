@@ -1082,6 +1082,15 @@ AH-327, AH-328 and AH-329 when convenient.
   --hud-screenshot about.png` succeeds on the first try on Linux, and still on macOS right after the
   resident starts.
 
+- [ ] **AH-352 — The commit in the shown version.**
+  Asked by the owner on 2026-12-04, with aHerald-hud HUD-025, so each binary can be traced to its
+  source. `build.rs` stamps the commit's first seven digits (`.dirty` when tracked files differ);
+  `--version`, the About card and the tray show `0.21.0+553862a` on every platform; the crate and
+  package versions, and the version told to Codex's app server, stay plain. The packaging and
+  release checks accept the suffix. Implemented on `feature/AH-352-commit-in-version`. Hand check
+  (open): the tray's About item and card on Windows, macOS and Linux show the commit; a release
+  build from a tag shows the tag's commit, and `scripts/package-release.ps1` passes on Windows.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.
