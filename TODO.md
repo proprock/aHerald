@@ -1011,6 +1011,25 @@ AH-327, AH-328 and AH-329 when convenient.
   8. AH-356: provision two networks, list them, forget one (with aHerald-hud HUD-034's checks).
   9. AH-358: at the next 5-hour reset the tray and the HUD keep showing the 5-hour quota.
 
+- [ ] **AH-360 — A session sent to the background stays on the HUD twice.**
+  Seen on 2026-12-04 (Linux, Claude Code 2.1.336, aHerald 0.21.0+91c55b0, Sticky on USB): the owner
+  ran a test session, then sent it to the background with the left arrow and started another. The
+  HUD showed three test sessions where Claude Code listed two. Claude Code's transcripts show why:
+  backgrounding ends the session `852d001e` with a `continued-in` record and goes on as `f901f4b1`
+  (`derived-from` `852d001e`), with no SessionEnd hook for the old id, so `hud.rs` `observe` keeps it
+  until 32 sessions push it out. The hook events do not carry the link; only the new transcript does.
+  **Decide with the owner at the start of the work** which way to go (options as proposed on
+  2026-12-04):
+  1. read only the `derived-from` record from the new session's transcript (its `transcript_path`
+     comes with the hook) and drop the old id: exact, but aHerald reads transcripts for the first
+     time, which `docs/privacy.md` must then say;
+  2. drop a session with no event for N minutes (say 30): simple, also clears sessions a harness
+     left hanging (a Claude Code wait had hung for a month, the owner noted), but a quiet live
+     session goes too;
+  3. both, the time limit as a fallback.
+  Acceptance: a test for the chosen behaviour with a backgrounded session's events; a hand check that
+  backgrounding a session leaves it on the HUD once.
+
 - [ ] **AH-357 — The tray's HUD switch does not outlive the resident.**
   Seen on 2026-12-04 (Linux, 0.21.0+91c55b0): the owner switched the HUD off in the tray to free the
   serial port for flashing; a resident started again (by systemd --user, after an agent hook) read
