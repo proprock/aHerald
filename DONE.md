@@ -3,6 +3,75 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-358 — Claude's 5h quota missing right after the window reset.**
+  Seen on 2026-12-04 at 17:30: the tray read `5h — / —` and the HUD showed 5H as `-` while the usage
+  endpoint answered `five_hour` 2% (checked by hand, field names and windows only); minutes later
+  it came back alone. The statusLine quota had dropped the 5-hour window that had just reset, and
+  auto mode took the statusLine whole. Branch `fix/AH-358-claude-5h-gap`.
+  - In auto mode a statusLine quota without a window asks the endpoint and takes the missing window
+    from it, unless that one has reset too; the statusLine's windows still win.
+  - `auto_fills_the_window_a_statusline_lacks_from_the_endpoint` failed on red (`7ea53e3`) and
+    passes on green (`b35a0e4`); `auto_card_refresh_combines_statusline_and_fable` now gives both
+    windows (contract change stated in the commit).
+  - 2026-12-04 **ran locally** (Ubuntu 22.04): fmt, clippy `-D warnings`,
+    `cargo test --workspace --all-targets` (1281 passed, 0 failed).
+  - Hand check at the next reset: AH-359.
+
+- [x] **AH-356 — Several Wi-Fi networks on a HUD device.**
+  Asked by the owner on 2026-12-04. The hello's `"networks"` cap, `{"networks":{}}` (list, never a
+  password) and `{"forget":{"ssid":…}}`, cable only; `provision` adds or replaces a network by SSID
+  with its own URL. `aherald --hud-networks` and `--hud-forget-wifi SSID`. Red `38f0b51`, green
+  `9ed7e04`, with fixture tests. 2026-12-04 **checked by hand on hardware** (Ubuntu 22.04, the resident `/usr/bin/aherald` 0.21.0+91c55b0 (from `feature/AH-355-hud-dismissed`), reTerminal Sticky over USB on external power, aHerald-hud firmware from `feature/HUD-034-known-networks`):
+  `--hud-networks` listed the network migrated from the firmware's single one, with its address and
+  no password. Two networks and forgetting one: AH-359.
+
+- [x] **AH-355 — A closed wait card takes the HUD's Needs you screen down.**
+  Asked by the owner on 2026-12-04. `Queue::dismiss` tells the HUD and the snapshot marks the session
+  `"dismissed": true` until it moves on or waits again (protocol doc, fixture
+  `dismissed-wait.json`), with model tests on `feature/AH-355-hud-dismissed`; firmware side
+  aHerald-hud HUD-033. Hand check: AH-359.
+
+- [x] **AH-353 — On Linux every HUD request timed out waiting for the hello.**
+  Found on 2026-12-04: opening the port does not reset the board on Linux, so no hello came and
+  AH-349 held the request. A request now waits for the hello at most 3 s after the port opened
+  (`fix/AH-353-hud-no-hello`). 2026-12-04 **checked by hand on hardware** (Ubuntu 22.04, the resident `/usr/bin/aherald` 0.21.0+91c55b0 (from `feature/AH-355-hud-dismissed`), reTerminal Sticky over USB on external power, aHerald-hud firmware from `feature/HUD-034-known-networks`): with the resident
+  running, every `--hud-show` and `--hud-screenshot` of the day succeeded on the first try (more than
+  ten). macOS: AH-359.
+
+- [x] **AH-352 — The commit in the shown version.**
+  Asked by the owner on 2026-12-04, with aHerald-hud HUD-025. `build.rs` stamps the commit (`.dirty`
+  when tracked files differ); `--version`, the About card and the tray show it; crate and package
+  versions stay plain; the packaging and release checks accept the suffix
+  (`feature/AH-352-commit-in-version`). 2026-12-04 **checked by hand** on Ubuntu 22.04:
+  `aherald --version` reads `aHerald 0.21.0+91c55b0 (built 2026-12-04 12:45 UTC)`. The tray on each
+  OS and a tag build: AH-359.
+
+- [x] **AH-351 — `--hud-show about` for the firmware's About page.**
+  Asked by the owner on 2026-12-04 for aHerald-hud HUD-023; an older firmware ignores the unknown
+  name, so the protocol version stays 1 (`feature/AH-351-hud-show-about`, test
+  `the_about_page_can_be_asked_for`). Hand check: AH-359.
+
+- [x] **AH-349 — The first HUD request after the device starts fails.**
+  Seen on 2026-12-04 on macOS. A request made before the hello since the port opened waits for it; a
+  `no_frame` refusal is asked again once a second for up to 10 s. Pull request #218, with
+  pseudo-terminal tests. The hand check, and one failure seen on Linux right after a flash: AH-359.
+
+- [x] **AH-348 — Switch the HUD's page and orientation over USB.**
+  Asked by the owner on 2026-12-04, with aHerald-hud HUD-019. `{"show":…}` and `{"shown":…}`, the
+  `"show"` cap, `aherald --hud-show PAGE [--view N] [--orientation …]`, show then shoot, with
+  fixture and pseudo-terminal tests. 2026-12-04 **checked by hand on hardware** (Ubuntu 22.04, the resident `/usr/bin/aherald` 0.21.0+91c55b0 (from `feature/AH-355-hud-dismissed`), reTerminal Sticky over USB on external power, aHerald-hud firmware from `feature/HUD-034-known-networks`):
+  `--hud-show settings --orientation portrait --hud-screenshot settings-p.png` showed Settings in
+  portrait and the PNG matched; `--hud-show settings --orientation auto` handed the layout back
+  ("turning with the device"); `--hud-show dashboard` worked. The Weather view and a restart: AH-359.
+
+- [x] **AH-347 — A screenshot of the HUD over USB.**
+  Asked by the owner on 2026-12-03, with aHerald-hud HUD-018. `{"shot":<id>}`, `rle1` base64 chunks
+  with a CRC-32, the `"shot"` cap; `aherald --hud-screenshot PATH` through the resident, with
+  decoder, pseudo-terminal and IPC tests and `docs/privacy.md`. 2026-12-04 **checked by hand on
+  hardware** (Ubuntu 22.04, the resident `/usr/bin/aherald` 0.21.0+91c55b0 (from `feature/AH-355-hud-dismissed`), reTerminal Sticky over USB on external power, aHerald-hud firmware from `feature/HUD-034-known-networks`): PNGs of Settings, the Wi-Fi keyboard and the Dashboard in landscape and
+  portrait matched the panel, upright, each within a few seconds. Events during a transfer and
+  macOS: AH-359.
+
 - [x] **AH-345 — The HUD sends the session name and the folder apart.**
   Asked by the owner on 2026-12-03 for aHerald-hud's Agent, Sessions and Dashboard pages (HUD-016),
   which show both. Pull request #213 (`feature/AH-345-hud-name-folder`).

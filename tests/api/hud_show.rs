@@ -58,6 +58,16 @@ fn every_protocol_page_is_accepted_and_others_are_refused() {
 }
 
 #[test]
+fn the_about_page_can_be_asked_for() {
+    // The firmware's About page (aHerald-hud HUD-023), opened from its Home tile (AH-351).
+    let about = Show::new("about", None, None).unwrap();
+    assert_eq!(
+        about.request_frame(4),
+        frame(r#"{"show":{"id":4,"page":"about"}}"#)
+    );
+}
+
+#[test]
 fn a_bad_view_or_orientation_is_refused_by_name() {
     for view in ["-1", "16", "one", "1.5"] {
         let error = Show::new("clock", Some(view), None).unwrap_err();

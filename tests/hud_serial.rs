@@ -529,6 +529,20 @@ mod screenshot {
         assert_eq!(outcome(&hub, id, WAIT), Progress::Done(frame));
     }
 
+    /// AH-353: a device already running when the port opened (on Linux opening the port does not
+    /// reset it) says no hello while snapshots keep flowing; the request goes out after a short wait.
+    #[test]
+    fn a_device_that_says_no_hello_is_asked_after_a_short_wait() {
+        let (mut device, hub) = hub_before_hello();
+        let id = hub.start_shot().expect("a screenshot waits for the device");
+        assert_eq!(request(&mut device), Some(id));
+        let frame = Frame::from_levels(8, 4, &[3; 32]).unwrap();
+        for line in reply_frames(id, &frame) {
+            device.send_line(&line);
+        }
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Done(frame));
+    }
+
     /// AH-349: just after it starts the device has drawn nothing; it is asked again until it has.
     #[test]
     fn a_device_that_has_drawn_nothing_yet_is_asked_again() {
@@ -694,6 +708,27 @@ mod show {
         }
         device.send(CAPS);
         let asked = request(&mut device, "show").expect("the request after the hello");
+        assert_eq!(asked["id"], serde_json::json!(id));
+        device.send(&format!(
+            r#"{{"shown":{{"id":{id},"page":"weather","view":1,"orientation":"portrait","auto":false}}}}"#
+        ));
+        assert!(matches!(outcome(&hub, id, WAIT), Progress::Done(_)));
+    }
+
+    /// AH-353: without a hello since the port opened the request still goes out after a short wait.
+    #[test]
+    fn a_device_that_says_no_hello_is_asked_after_a_short_wait() {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        let id = hub
+            .start_show(weather())
+            .expect("the request waits for the device");
+        let asked = request(&mut device, "show").expect("the request without a hello");
         assert_eq!(asked["id"], serde_json::json!(id));
         device.send(&format!(
             r#"{{"shown":{{"id":{id},"page":"weather","view":1,"orientation":"portrait","auto":false}}}}"#

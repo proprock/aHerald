@@ -15,6 +15,10 @@ pub enum Operation {
     Status,
     RemoteInfo,
     HudProvision,
+    /// `--hud-networks`: the Wi-Fi networks the HUD device keeps (AH-356).
+    HudNetworks,
+    /// `--hud-forget-wifi SSID` (AH-356).
+    HudForgetWifi,
     Quit,
     Help,
     Version,
@@ -49,6 +53,7 @@ impl Operation {
             "--status" => Self::Status,
             "--remote-info" => Self::RemoteInfo,
             "--hud-provision" => Self::HudProvision,
+            "--hud-networks" => Self::HudNetworks,
             "--quit" => Self::Quit,
             "--help" => Self::Help,
             "--version" => Self::Version,
@@ -102,6 +107,8 @@ pub struct Cli {
     pub raw_source: Option<crate::ipc::RawSource>,
     /// Where `--hud-screenshot` writes the PNG.
     pub screenshot: Option<PathBuf>,
+    /// `--hud-forget-wifi`'s network name (AH-356).
+    pub forget_ssid: Option<String>,
     /// What `--hud-show` asks the HUD to show (AH-348).
     pub show: Option<crate::hud_show::Show>,
 }
@@ -135,6 +142,9 @@ pub fn help() -> &'static str {
         "  --hud-provision                 Give the HUD device on [hud] serial_port the Wi-Fi network (typed\n",
         "                                  at a prompt), the address to poll and the HUD token. Stop the\n",
         "                                  resident first if it holds the port.\n",
+        "  --hud-networks                  List the Wi-Fi networks the HUD device on [hud] serial_port keeps\n",
+        "                                  (name, address, open), never their passwords.\n",
+        "  --hud-forget-wifi SSID          Make the HUD device on [hud] serial_port forget a Wi-Fi network.\n",
         "  --hud-screenshot PATH           Ask the HUD device on the serial cable, through the running\n",
         "                                  resident, for the screen it shows and write it to PATH as a PNG.\n",
         "  --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]\n",
@@ -348,6 +358,15 @@ impl Cli {
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
                 }
+                "--hud-forget-wifi" => {
+                    if cli.operation.replace(Operation::HudForgetWifi).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let ssid = args
+                        .next()
+                        .ok_or("--hud-forget-wifi requires a network name")?;
+                    cli.forget_ssid = Some(ssid);
+                }
                 "--hud-show" => {
                     if !matches!(cli.operation, None | Some(Operation::HudScreenshot))
                         || show_page.is_some()
@@ -480,6 +499,8 @@ impl Cli {
                     | Operation::Demo
                     | Operation::RemoteInfo
                     | Operation::HudProvision
+                    | Operation::HudNetworks
+                    | Operation::HudForgetWifi
                     | Operation::HudScreenshot
                     | Operation::HudShow
             )
@@ -698,6 +719,8 @@ mod tests {
         ("--help", &["--help"]),
         ("--hook", &["--hook"]),
         ("--hud-provision", &["--hud-provision"]),
+        ("--hud-networks", &["--hud-networks"]),
+        ("--hud-forget-wifi", &["--hud-forget-wifi", "Home"]),
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         ("--hud-show", &["--hud-show", "weather"]),
         ("--view", &["--hud-show", "clock", "--view", "1"]),
@@ -827,6 +850,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// AH-356: `--hud-networks` lists, `--hud-forget-wifi SSID` names the network to forget.
+    #[test]
+    fn hud_networks_and_forget_wifi_parse() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        assert_eq!(
+            parse(&["--hud-networks"]).unwrap().operation,
+            Some(Operation::HudNetworks)
+        );
+        let forget = parse(&["--hud-forget-wifi", "Home"]).unwrap();
+        assert_eq!(forget.operation, Some(Operation::HudForgetWifi));
+        assert_eq!(forget.forget_ssid.as_deref(), Some("Home"));
+        assert!(parse(&["--hud-forget-wifi"]).is_err());
+        assert!(parse(&["--hud-networks", "--hud-forget-wifi", "Home"]).is_err());
+        assert!(parse(&["--hud-networks", "--resident"]).is_err());
     }
 
     /// AH-348: `--hud-show` checks its values before anything is sent, and chains a screenshot.

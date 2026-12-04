@@ -56,6 +56,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
         Some(Operation::RawOutput) => control::raw_output(&cli),
         Some(Operation::HudScreenshot) => control::hud_screenshot(&cli),
         Some(Operation::HudShow) => control::hud_show(&cli),
+        Some(Operation::HudNetworks) => control::hud_networks(&cli),
+        Some(Operation::HudForgetWifi) => control::hud_forget_wifi(&cli),
         Some(Operation::Hook) => deliver::hook(&cli),
         Some(Operation::Notify) => deliver::notify(&cli),
         Some(Operation::Event) => deliver::event(&cli),

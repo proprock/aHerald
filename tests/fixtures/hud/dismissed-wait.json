@@ -1,0 +1,1 @@
+{"v":1,"rev":43,"now":1764672000,"stale_after":60,"sessions":[{"id":"a1b2c3d4","harness":"claude","name":"Fix the build","folder":"aHerald","state":"needs_you","since":1764671950,"dismissed":true},{"id":"e5f6a7b8","harness":"codex","state":"working","since":1764671800}],"usage":{},"utc_offset":60}

@@ -64,7 +64,7 @@ dpkg-deb --extract "dist/$name" "$stage/extracted"
 test -x "$stage/extracted/usr/lib/aherald/aherald"
 test -f "$stage/extracted/usr/lib/aherald/assets/turn_complete/animation.toml"
 case "$("$stage/extracted/usr/lib/aherald/aherald" --version)" in
-  "aHerald $version (built 20"*" UTC)") ;;
+  "aHerald $version (built 20"*" UTC)" | "aHerald $version+"*" (built 20"*" UTC)") ;;
   *) echo "The packaged program reports another version" >&2; exit 1 ;;
 esac
 echo "Built and verified dist/$name"

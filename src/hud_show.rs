@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// The pages a device shows, by their protocol names.
-pub const PAGES: [&str; 8] = [
+pub const PAGES: [&str; 9] = [
     "home",
     "dashboard",
     "agent",
@@ -15,6 +15,7 @@ pub const PAGES: [&str; 8] = [
     "clock",
     "weather",
     "settings",
+    "about",
 ];
 /// The highest view the command line asks for; the device shows its last one for anything above.
 pub const MAX_VIEW: u8 = 15;

@@ -33,7 +33,7 @@ if otool -L "$exe" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/Syst
 fi
 
 case "$("$exe" --version)" in
-  "aHerald $version (built 20"*" UTC)") ;;
+  "aHerald $version (built 20"*" UTC)" | "aHerald $version+"*" (built 20"*" UTC)") ;;
   *) fail "extracted program reports another version" ;;
 esac
 # A fresh home must not make the program touch the signed bundle.

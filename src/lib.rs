@@ -29,6 +29,7 @@ mod host_name;
 mod http_common;
 pub mod hud;
 pub mod hud_link;
+pub mod hud_networks;
 pub mod hud_provision;
 pub mod hud_relay;
 pub mod hud_service;
@@ -151,6 +152,24 @@ pub use unsupported::resident;
 
 pub const NAME: &str = "aHerald";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The commit this binary was built from, `553862a`, or `553862a.dirty` when tracked files differed
+/// from it; empty without git (stamped by `build.rs`, AH-352).
+pub const COMMIT: &str = env!("AHERALD_COMMIT");
+
+/// `0.21.0+553862a`: the version and the commit as semver build metadata, which version
+/// comparisons ignore; the plain version without a commit.
+pub fn display_version(version: &str, commit: &str) -> String {
+    if commit.is_empty() {
+        version.to_owned()
+    } else {
+        format!("{version}+{commit}")
+    }
+}
+
+/// This binary's version as `--version`, the About card and the tray show it.
+pub fn shown_version() -> String {
+    display_version(VERSION, COMMIT)
+}
 
 /// Unix milliseconds when this binary was built (stamped by `build.rs`).
 fn build_unix_ms() -> i64 {
@@ -182,13 +201,18 @@ pub fn build_age_text() -> String {
 
 /// The `--version` line.
 pub fn version_line() -> String {
-    format!("{NAME} {VERSION} (built {})", build_stamp(build_unix_ms()))
+    format!(
+        "{NAME} {} (built {})",
+        shown_version(),
+        build_stamp(build_unix_ms())
+    )
 }
 
 /// Text of the tray's About card: heading line, then the body in the usage-card format.
 pub fn about_card_text() -> String {
     format!(
-        "{NAME}\nVersion {VERSION}\n{}\nNotification companion for coding agents.\nMIT license.",
+        "{NAME}\nVersion {}\n{}\nNotification companion for coding agents.\nMIT license.",
+        shown_version(),
         build_age_text()
     )
 }
@@ -203,9 +227,23 @@ mod build_stamp_tests {
         assert_eq!(build_stamp(1_793_746_355_000), "2026-11-03 22:52 UTC");
     }
 
+    /// AH-352: the commit follows the version as semver build metadata; none, the plain version.
+    #[test]
+    fn the_shown_version_names_the_commit() {
+        assert_eq!(display_version("0.21.0", "553862a"), "0.21.0+553862a");
+        assert_eq!(
+            display_version("0.21.0", "553862a.dirty"),
+            "0.21.0+553862a.dirty"
+        );
+        assert_eq!(display_version("0.21.0", ""), "0.21.0");
+    }
+
     #[test]
     fn the_version_line_and_about_text_carry_the_build_time() {
-        assert!(version_line().starts_with(&format!("{NAME} {VERSION} (built 20")));
+        assert!(version_line().starts_with(&format!(
+            "{NAME} {} (built 20",
+            display_version(VERSION, COMMIT)
+        )));
         assert!(about_card_text().contains("\nBuilt "));
         assert!(build_age_text().ends_with(" ago") || build_age_text().ends_with("just now"));
     }

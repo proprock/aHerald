@@ -370,8 +370,44 @@ pub(crate) struct AutoUsage {
     error: Option<Error>,
     next: Duration,
     backoff: Option<Duration>,
+    /// Unix seconds, to tell whether a window has reset; the system clock unless a test sets it.
+    clock: Option<fn() -> i64>,
 }
 impl AutoUsage {
+    /// With `unix` as the clock that tells whether a window has reset (tests).
+    #[cfg(test)]
+    pub(crate) fn with_clock(unix: fn() -> i64) -> Self {
+        Self {
+            clock: Some(unix),
+            ..Self::default()
+        }
+    }
+
+    /// Fills the windows a statusLine quota lacks from the last endpoint answer, unless that
+    /// window has reset too (AH-358: right after a reset the statusLine keeps only the other one).
+    fn fill(&self, snapshot: &mut Snapshot) {
+        let Some(token) = self.token.as_ref().and_then(|t| t.buckets.get("claude")) else {
+            return;
+        };
+        let Some(bucket) = snapshot.buckets.get_mut("claude") else {
+            return;
+        };
+        let now = self
+            .clock
+            .map_or_else(crate::usage_service::unix_now, |clock| clock());
+        let live = |window: &Option<crate::usage::Window>| {
+            window
+                .clone()
+                .filter(|w| w.resets_at.is_none_or(|at| at > now))
+        };
+        if bucket.primary.is_none() {
+            bucket.primary = live(&token.primary);
+        }
+        if bucket.secondary.is_none() {
+            bucket.secondary = live(&token.secondary);
+        }
+    }
+
     pub(crate) fn read(
         &mut self,
         now: Duration,
@@ -380,7 +416,13 @@ impl AutoUsage {
         statusline: Option<Snapshot>,
         token: impl FnOnce() -> Result<Snapshot, Error>,
     ) -> Result<Snapshot, Error> {
-        if (manual || statusline.is_none()) && now >= self.next {
+        // A statusLine quota without one of its windows asks the endpoint for it (AH-358).
+        let partial = statusline.as_ref().is_some_and(|s| {
+            s.buckets
+                .get("claude")
+                .is_some_and(|b| b.primary.is_none() || b.secondary.is_none())
+        });
+        if (manual || partial || statusline.is_none()) && now >= self.next {
             self.next = now.saturating_add(interval);
             match token() {
                 Ok(mut snapshot) => {
@@ -408,6 +450,7 @@ impl AutoUsage {
         }
 
         if let Some(mut snapshot) = statusline {
+            self.fill(&mut snapshot);
             snapshot.claude_fable = self.token.as_ref().and_then(|s| s.claude_fable.clone());
             return Ok(snapshot);
         }
@@ -670,7 +713,14 @@ mod tests {
         use crate::{agent::Agent, usage_service::Driver};
         let interval = Duration::from_secs(300);
         let mut auto = AutoUsage::default();
-        let statusline = || parse_response(br#"{"seven_day":{"utilization":81}}"#, None).ok();
+        // Both windows: a statusLine without one asks the endpoint at once (AH-358).
+        let statusline = || {
+            parse_response(
+                br#"{"five_hour":{"utilization":5},"seven_day":{"utilization":81}}"#,
+                None,
+            )
+            .ok()
+        };
         let source = ClaudeSource::new(
             crate::config::ClaudeUsageSource::Auto,
             move |now, manual| {
@@ -689,6 +739,53 @@ mod tests {
         assert!(text.contains("Week: 81% used"), "{text}");
         assert!(text.contains("Fable: 67% used"), "{text}");
         assert!(text.contains("(API 17s ago)"), "{text}");
+    }
+
+    #[test]
+    fn auto_fills_the_window_a_statusline_lacks_from_the_endpoint() {
+        // AH-358: right after the 5-hour window resets, the statusLine quota keeps only the
+        // 7-day window until Claude Code reports again; the endpoint already has the new one.
+        let interval = Duration::from_secs(300);
+        let mut auto = AutoUsage::with_clock(|| 1_000);
+        let statusline = || parse_response(br#"{"seven_day":{"utilization":81}}"#, None).ok();
+        let mut asked = false;
+        let filled = auto
+            .read(Duration::ZERO, interval, false, statusline(), || {
+                asked = true;
+                parse_response(
+                    br#"{"five_hour":{"utilization":2,"resets_at":"1970-01-01T05:00:00Z"},
+                         "seven_day":{"utilization":85}}"#,
+                    None,
+                )
+            })
+            .unwrap();
+        assert!(
+            asked,
+            "a statusLine without the 5-hour window asks the endpoint"
+        );
+        let bucket = &filled.buckets["claude"];
+        assert_eq!(bucket.primary.as_ref().unwrap().used_percent, Some(2.0));
+        assert_eq!(
+            bucket.secondary.as_ref().unwrap().used_percent,
+            Some(81.0),
+            "the statusLine's own window wins"
+        );
+    }
+
+    #[test]
+    fn auto_does_not_fill_a_window_with_one_that_has_reset() {
+        let interval = Duration::from_secs(300);
+        let mut auto = AutoUsage::with_clock(|| 20_000);
+        let statusline = || parse_response(br#"{"seven_day":{"utilization":81}}"#, None).ok();
+        let read = auto
+            .read(Duration::ZERO, interval, false, statusline(), || {
+                parse_response(
+                    br#"{"five_hour":{"utilization":2,"resets_at":"1970-01-01T05:00:00Z"}}"#,
+                    None,
+                )
+            })
+            .unwrap();
+        assert!(read.buckets["claude"].primary.is_none());
     }
 
     #[test]

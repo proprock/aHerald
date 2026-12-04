@@ -44,6 +44,7 @@ One JSON object, UTF-8, at most 2048 bytes encoded. Example:
 | `sessions[].folder` | Optional, cleaned and cut the same way: the session's folder name, only with `[hud] include_folder = true`. Both may be present (AH-345; until then one `label` carried the name or else the folder). |
 | `sessions[].state` | `working` (prompt, tool or model activity), `needs_you` (permission or input wait), `done` (turn ended, error or interrupt) or `idle` (`done` for 10 minutes; `since` is then the moment it became idle). A session that ends leaves the list; warnings change nothing. |
 | `sessions[].since` | Unix seconds when the state began. |
+| `sessions[].dismissed` | Optional, only `true` and only on a `needs_you` session: its wait card was closed in aHerald, so the device does not take its screen over for it and ends a takeover it shows for it (AH-355). Cleared when the session moves on or waits again. An older device ignores it. |
 | `more` | Present only when sessions were dropped to keep the size cap: how many. |
 | `usage.<agent>` | What the tray menu's usage line of that agent shows (AH-334). An agent the tray does not list is absent. |
 | `usage.<agent>.<window>` | `five_hour` is the agent's primary window and `seven_day` its secondary one. `used` in whole percent, 0–100, rounded; `resets` in Unix seconds, absent when unknown. A window without a percentage is absent. |
@@ -68,7 +69,8 @@ most 32 sessions and forgets the one with the oldest `since` first.
 - Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
   list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
-  screenshot (AH-347), `"show"` for showing a page (AH-348). A hello without `caps` takes none.
+  screenshot (AH-347), `"show"` for showing a page (AH-348), `"networks"` for several saved Wi-Fi networks (AH-356). A
+  hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
@@ -84,7 +86,9 @@ most 32 sessions and forgets the one with the oldest `since` first.
 as a PNG (AH-347). It exists only on the serial link: never over Wi-Fi or a relay, and a device answers
 it only on the cable. A device that announced `"shot"` in its hello's `caps` takes it; aHerald refuses
 at once ("firmware too old") when the last hello since the port opened had no such cap, and otherwise
-sends the request and waits.
+sends the request and waits. Without a hello since the port opened it holds the request for up to
+3 s, as a device the opening resets says hello about 2 s later; a device already running (opening
+the port on Linux does not reset it) gets the request then (AH-349, AH-353).
 
 - Host to device: `{"shot":<id>}`. `<id>` is an integer from 1 to 4294967295 that the host picks; the
   device copies it into every reply, so a reply to an earlier request is told apart.
@@ -147,7 +151,7 @@ buttons last chose.
 | Field | Meaning |
 | --- | --- |
 | `id` | 1 to 4294967295, picked by the host and copied into the answer. |
-| `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather` or `settings`. It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
+| `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or `about` (firmware from HUD-023; an older one ignores it). It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
 | `view` | The page's view, 0 for the first; one past the page's last view shows the last. Without `page`, the page shown now. |
 | `orientation` | `landscape` or `portrait` holds that layout, whichever way the device stands, until `auto` hands it back to the accelerometer or the device restarts. |
 
@@ -213,10 +217,26 @@ over USB, not even a heartbeat, and answers `503` on `/v1/hud`, so the device ma
   The user types the SSID and password at the `aherald --hud-provision` prompt; nothing is read from
   saved networks or credential stores.
 - The device stores the values in NVS and replies `{"provisioned":true}` or
-  `{"provisioned":false,"reason":"…"}`.
+  `{"provisioned":false,"reason":"…"}`. A device with the `"networks"` cap (AH-356) keeps a list of
+  networks: the record adds the network with its `url`, or replaces the one with the same SSID, and
+  sets the device's one `token`; it joins the strongest saved network in range. An older device keeps
+  only the last one.
 - The device never accepts this record over Wi-Fi.
 - aHerald checks the values before sending: SSID 1–32 bytes; password empty (open network) or 8–63
   characters; `url` is `http://HOST:PORT`, not loopback; token 64 hex characters. It waits 15 s for the
   answer.
 - The port is opened exclusively, so a running resident that holds it must be stopped first
   (`aherald --quit`).
+
+### Saved networks (cable only, AH-356)
+
+A device with the `"networks"` cap answers two more records, on the cable only; aHerald sends them
+without waiting for a hello (opening the port on Linux does not reset the device) and says the
+firmware is too old when no answer comes within 10 s. An older device ignores them.
+
+- `{"networks":{}}` → `{"networks":[{"ssid":"Home","url":"http://192.168.1.10:47821","open":false},…]}`:
+  each saved network's name, the address it polls there and whether it is open. Never a password.
+  `aherald --hud-networks` prints them.
+- `{"forget":{"ssid":"Home"}}` → `{"forgotten":true}`, or `{"forgotten":false,"reason":"…"}` when the
+  device keeps no such network. `aherald --hud-forget-wifi SSID` sends it; the SSID is checked as for
+  provisioning. A network the device is joined to is left at once.

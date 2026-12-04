@@ -83,8 +83,14 @@ fn version_prints_the_crate_version_and_needs_no_configuration() {
     ]));
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    let prefix = format!("aHerald {} (built 20", env!("CARGO_PKG_VERSION"));
-    assert!(text.starts_with(&prefix), "{text}");
+    let prefix = format!("aHerald {}", env!("CARGO_PKG_VERSION"));
+    let rest = text.strip_prefix(&prefix).unwrap_or_default();
+    // The commit follows the version when the build saw git (AH-352): "+553862a".
+    let rest = match rest.strip_prefix('+') {
+        Some(commit) => commit.split_once(' ').map_or("", |(_, rest)| rest),
+        None => rest.strip_prefix(' ').unwrap_or_default(),
+    };
+    assert!(rest.starts_with("(built 20"), "{text}");
     assert!(text.ends_with(" UTC)\n"), "{text}");
 }
 

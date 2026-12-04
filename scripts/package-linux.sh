@@ -30,7 +30,7 @@ cp docs/portable-linux.md "$root/START-HERE.md"
 mkdir "$stage/extracted"
 tar -xzf "$archive" -C "$stage/extracted"
 case "$("$stage/extracted/$name/aherald" --version)" in
-  "aHerald $version (built 20"*" UTC)") ;;
+  "aHerald $version (built 20"*" UTC)" | "aHerald $version+"*" (built 20"*" UTC)") ;;
   *) echo "The packaged program reports another version" >&2; exit 1 ;;
 esac
 [ -f "$stage/extracted/$name/assets/turn_complete/animation.png" ] || [ -d "$stage/extracted/$name/assets/turn_complete" ]

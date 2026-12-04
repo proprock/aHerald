@@ -408,6 +408,11 @@ loopback. It sends them with the HUD token over the cable and says whether the d
 The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
 with `[hud]` and `[remote]` on.
 
+Firmware that keeps several networks (the hello's `"networks"` cap) adds each provisioned network to
+its list, or replaces the one with the same name, each with its own address, and joins the
+strongest one in range. With the resident stopped, `aherald --hud-networks` lists them (name,
+address, open; never a password) and `aherald --hud-forget-wifi SSID` removes one (AH-356).
+
 ### A screenshot of the HUD (AH-347)
 
 With the device on its cable and the resident running with `[hud] serial_port`, run:
@@ -435,8 +440,8 @@ aherald --hud-show clock --hud-screenshot clock.png
 aherald --hud-show current --orientation auto
 ```
 
-`PAGE` is `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or
-`current`; `--view` picks the page's view (0 is the first; past the last shows the last);
+`PAGE` is `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings`,
+`about` or `current`; `--view` picks the page's view (0 is the first; past the last shows the last);
 `--orientation landscape` or `portrait` holds that layout whichever way the device stands, until
 `--orientation auto` or a restart. The command waits until the panel shows it and prints what the
 device shows; with `--hud-screenshot` it then takes the screenshot. Nothing is written to the

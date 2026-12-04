@@ -20,6 +20,24 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   `--hud-screenshot` the screenshot is taken once it shows. USB only; needs firmware that names
   `"show"` in its hello's `caps` (aHerald-hud HUD-019). Protocol v1 gains the `show` request and its
   `shown` answer (AH-348).
+- `aherald --hud-show about` opens the HUD firmware's About page (aHerald-hud HUD-023); an older
+  firmware ignores the name (AH-351).
+- `--version`, the About card and the tray name the commit a binary was built from, as semver
+  build metadata: `aHerald 0.21.0+553862a`, with `.dirty` when tracked files differed from it; the
+  package version stays plain (AH-352).
+- Closing a wait card in aHerald marks that session `"dismissed": true` in the HUD snapshot, so
+  firmware that knows the field (aHerald-hud HUD-033) takes its Needs you screen down too (AH-355).
+- `aherald --hud-networks` lists the Wi-Fi networks a HUD device keeps (name, address, open; never a
+  password) and `aherald --hud-forget-wifi SSID` removes one, over the cable. `--hud-provision`
+  adds or replaces a network on firmware that keeps several (aHerald-hud HUD-034). Protocol v1
+  gains the `networks` and `forget` records and the hello's `"networks"` cap (AH-356).
+
+### Fixed
+- `--hud-show` and `--hud-screenshot` on Linux timed out every time: opening the port there does not
+  reset the device, so no hello came, and the request waited for one. It now waits at most 3 s
+  (AH-353).
+- Claude's 5-hour quota no longer disappears for minutes after the window resets: in auto mode a
+  statusLine report that lacks a window now takes it from the usage endpoint (AH-358).
 
 ## [0.21.0] - 2026-12-03
 

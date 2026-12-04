@@ -63,6 +63,58 @@ pub fn hud_provision(cli: &Cli) -> Result<(), String> {
     }
 }
 
+/// The serial port of the HUD device, from `[hud] serial_port`.
+fn hud_port(cli: &Cli) -> Result<String, String> {
+    let path = config_path(cli)?;
+    let config = aherald::config::Config::load(&path, cli.config.is_some())?;
+    config
+        .hud
+        .serial_port
+        .ok_or_else(|| "set [hud] serial_port in config.toml to the device's port first".into())
+}
+
+/// What to say when the device did not answer a networks request.
+fn no_networks_answer(port: &str, timeout: std::time::Duration) -> String {
+    format!(
+        "the device on {port} did not answer within {} seconds; it needs aHerald HUD firmware that keeps several networks",
+        timeout.as_secs()
+    )
+}
+
+/// `--hud-networks`: the Wi-Fi networks the device keeps, without their passwords (AH-356).
+pub fn hud_networks(cli: &Cli) -> Result<(), String> {
+    use aherald::hud_networks::{ANSWER_TIMEOUT, list};
+    let port = hud_port(cli)?;
+    let networks =
+        list(&port, ANSWER_TIMEOUT)?.ok_or_else(|| no_networks_answer(&port, ANSWER_TIMEOUT))?;
+    if networks.is_empty() {
+        println!("The device keeps no Wi-Fi network.");
+    }
+    for network in networks {
+        let open = if network.open { " (open)" } else { "" };
+        println!("{}{open}  {}", network.ssid, network.url);
+    }
+    Ok(())
+}
+
+/// `--hud-forget-wifi SSID`: the device forgets that network (AH-356).
+pub fn hud_forget_wifi(cli: &Cli) -> Result<(), String> {
+    use aherald::hud_networks::{ANSWER_TIMEOUT, forget};
+    let port = hud_port(cli)?;
+    let ssid = cli
+        .forget_ssid
+        .as_deref()
+        .ok_or("--hud-forget-wifi requires a network name")?;
+    match forget(&port, ssid, ANSWER_TIMEOUT)? {
+        Some(true) => {
+            println!("The device forgot the network.");
+            Ok(())
+        }
+        Some(false) => Err("the device does not keep that network".into()),
+        None => Err(no_networks_answer(&port, ANSWER_TIMEOUT)),
+    }
+}
+
 fn prompt(text: &str) -> Result<String, String> {
     use std::io::Write;
     print!("{text}");

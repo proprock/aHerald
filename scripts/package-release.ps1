@@ -62,7 +62,7 @@ try {
     # two files work side by side.
     $reported = "$(& (Join-Path $app 'aherald-cli.exe') --version)"
     if ($LASTEXITCODE -ne 0) { throw "Extracted aherald-cli.exe exited with $LASTEXITCODE" }
-    if ($reported.Trim() -notmatch "^aHerald $([regex]::Escape($version)) \(built 20[0-9-]+ [0-9:]+ UTC\)$") { throw "Extracted aherald.exe reported '$reported'" }
+    if ($reported.Trim() -notmatch "^aHerald $([regex]::Escape($version))(\+[0-9a-f]+(\.dirty)?)? \(built 20[0-9-]+ [0-9:]+ UTC\)$") { throw "Extracted aherald.exe reported '$reported'" }
     $identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     [pscustomobject]@{
         Archive = $zip
