@@ -23,6 +23,11 @@ use std::{
 
 /// How long one frame may take to write before the port is taken for gone.
 const WRITE_LIMIT: Duration = Duration::from_secs(1);
+/// How long a request waits for the device's hello, and a screenshot is asked again while the device
+/// has drawn nothing yet (AH-349): it starts about two seconds after the port's opening resets it.
+const START_WAIT: Duration = Duration::from_secs(10);
+/// How often a screenshot is asked again after a `no_frame` refusal.
+const NO_FRAME_RETRY: Duration = Duration::from_secs(1);
 
 /// How often an unchanged snapshot is confirmed with a heartbeat.
 pub const HEARTBEAT: Duration = Duration::from_secs(20);
@@ -73,6 +78,10 @@ struct ShotSlot {
     show_capable: Option<bool>,
     last_id: u32,
     last_start: Option<Instant>,
+    /// When the screenshot in flight was asked again after `no_frame`, not before (AH-349).
+    retry_at: Option<Instant>,
+    /// The device refused the screenshot in flight with `no_frame` at least once.
+    no_frame: bool,
     state: ShotState,
     /// The request to show a page in flight or last finished (AH-348).
     show: ShowState,
@@ -94,8 +103,9 @@ enum ShowState {
 enum ShotState {
     #[default]
     Idle,
-    /// Asked for; the worker has not sent the request yet.
-    Wanted(Capture),
+    /// Asked for at the instant given, or asked again after `no_frame`; the worker sends the
+    /// request once the device has said hello (AH-349).
+    Wanted(u32, Instant),
     /// The request is sent; the reply is being put together.
     Waiting(Capture),
     /// Done or failed, until collected.
@@ -259,7 +269,7 @@ impl Hub {
             if slot.capable == Some(false) {
                 return Err(Failure::TooOld);
             }
-            if matches!(slot.state, ShotState::Wanted(_) | ShotState::Waiting(_)) {
+            if matches!(slot.state, ShotState::Wanted(..) | ShotState::Waiting(_)) {
                 return Err(Failure::Busy);
             }
             if slot
@@ -270,7 +280,8 @@ impl Hub {
             }
             slot.last_id = slot.last_id.wrapping_add(1).max(1);
             slot.last_start = Some(now);
-            slot.state = ShotState::Wanted(Capture::new(slot.last_id, now));
+            slot.state = ShotState::Wanted(slot.last_id, now);
+            (slot.retry_at, slot.no_frame) = (None, false);
             slot.last_id
         };
         self.shared.wake();
@@ -333,7 +344,20 @@ impl Hub {
     pub fn shot(&self, id: u32) -> Progress {
         let mut slot = lock(&self.shared.shot);
         match &slot.state {
-            ShotState::Wanted(capture) | ShotState::Waiting(capture) if capture.id() == id => {
+            ShotState::Wanted(wanted, since) if *wanted == id => {
+                // Not sent yet: the device has not said hello, or is asked again after no_frame.
+                if since.elapsed() <= START_WAIT {
+                    return Progress::Pending;
+                }
+                let failure = if slot.no_frame {
+                    Failure::NoFrame
+                } else {
+                    Failure::Timeout
+                };
+                slot.state = ShotState::Idle;
+                Progress::Failed(failure)
+            }
+            ShotState::Waiting(capture) if capture.id() == id => {
                 let progress = capture.check(Instant::now());
                 if progress != Progress::Pending {
                     slot.state = ShotState::Idle;
@@ -366,7 +390,8 @@ impl Shared {
                 slot.show = ShowState::Finished(id, hud_show::Progress::Failed(Failure::Lost));
             }
             let id = match &slot.state {
-                ShotState::Wanted(capture) | ShotState::Waiting(capture) => Some(capture.id()),
+                ShotState::Wanted(id, _) => Some(*id),
+                ShotState::Waiting(capture) => Some(capture.id()),
                 _ => None,
             };
             if let Some(id) = id {
@@ -375,13 +400,15 @@ impl Shared {
         }
     }
 
-    /// The id of a screenshot to ask the device for now; it then counts as sent.
+    /// The id of a screenshot to ask the device for now; it then counts as sent. Not before the
+    /// device's hello since the port opened, nor before a retry after `no_frame` is due (AH-349).
     fn shot_to_send(&self) -> Option<u32> {
         let mut slot = lock(&self.shot);
+        let now = Instant::now();
+        let ready = slot.capable == Some(true) && slot.retry_at.is_none_or(|at| now >= at);
         match std::mem::take(&mut slot.state) {
-            ShotState::Wanted(capture) => {
-                let id = capture.id();
-                slot.state = ShotState::Waiting(capture);
+            ShotState::Wanted(id, _) if ready => {
+                slot.state = ShotState::Waiting(Capture::new(id, now));
                 Some(id)
             }
             other => {
@@ -391,9 +418,24 @@ impl Shared {
         }
     }
 
+    /// How long until a screenshot is asked again after `no_frame`, if one waits for that.
+    fn retry_in(&self) -> Option<Duration> {
+        let slot = lock(&self.shot);
+        match slot.state {
+            ShotState::Wanted(..) => slot
+                .retry_at
+                .map(|at| at.saturating_duration_since(Instant::now())),
+            _ => None,
+        }
+    }
+
     /// The request to show a page to send now; it then counts as sent.
     fn show_to_send(&self) -> Option<(u32, Show)> {
         let mut slot = lock(&self.shot);
+        if slot.show_capable != Some(true) {
+            // Not before the device's hello since the port opened (AH-349).
+            return None;
+        }
         match std::mem::take(&mut slot.show) {
             ShowState::Wanted(id, show, since) => {
                 slot.show = ShowState::Waiting(id, since);
@@ -424,8 +466,16 @@ impl Shared {
                 let mut slot = lock(&self.shot);
                 if let ShotState::Waiting(capture) = &mut slot.state {
                     let id = capture.id();
-                    let progress = capture.take(reply, Instant::now());
-                    if progress != Progress::Pending {
+                    let now = Instant::now();
+                    let progress = capture.take(reply, now);
+                    let since = slot.last_start.unwrap_or(now);
+                    if progress == Progress::Failed(Failure::NoFrame)
+                        && now.saturating_duration_since(since) < START_WAIT
+                    {
+                        // Nothing drawn yet, just after the device started: ask again (AH-349).
+                        slot.state = ShotState::Wanted(id, since);
+                        (slot.retry_at, slot.no_frame) = (Some(now + NO_FRAME_RETRY), true);
+                    } else if progress != Progress::Pending {
                         slot.state = ShotState::Finished(id, progress);
                     }
                 }
@@ -569,7 +619,10 @@ fn work(shared: &Shared, settings: Settings) {
             port = None;
             continue;
         }
-        let wait = settings.heartbeat.saturating_sub(last_send.elapsed());
+        let mut wait = settings.heartbeat.saturating_sub(last_send.elapsed());
+        if let Some(retry) = shared.retry_in() {
+            wait = wait.min(retry);
+        }
         match open.wait(waker, wait) {
             Ok(Ready::Readable) => loop {
                 match open.read(&mut buffer) {
