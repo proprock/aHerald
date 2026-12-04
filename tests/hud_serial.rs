@@ -479,9 +479,70 @@ mod screenshot {
         let id = hub.start_shot().expect("a screenshot starts");
         assert_eq!(hub.start_shot(), Err(Failure::Busy));
         assert_eq!(request(&mut device), Some(id));
-        device.send(&format!(r#"{{"shot":{{"id":{id},"error":"no_frame"}}}}"#));
-        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::NoFrame));
+        device.send(&format!(r#"{{"shot":{{"id":{id},"error":"busy"}}}}"#));
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Busy));
         assert_eq!(hub.start_shot(), Err(Failure::TooSoon));
+    }
+
+    /// A hub whose port is open on a device that has not said hello yet: it has just been reset by
+    /// the port opening and is still starting.
+    fn hub_before_hello() -> (Device, Hub) {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        (device, hub)
+    }
+
+    /// The device's frames for `limit`, as JSON values.
+    fn frames_for(device: &mut Device, limit: Duration) -> Vec<serde_json::Value> {
+        let deadline = Instant::now() + limit;
+        let mut frames = Vec::new();
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            frames.push(value);
+        }
+        frames
+    }
+
+    /// AH-349: a request made while the device is still starting (the port's opening resets it)
+    /// would be lost; it waits for the hello and then goes out.
+    #[test]
+    fn a_request_before_the_hello_waits_for_it() {
+        let (mut device, hub) = hub_before_hello();
+        let id = hub.start_shot().expect("a screenshot waits for the device");
+        assert!(
+            frames_for(&mut device, Duration::from_millis(600))
+                .iter()
+                .all(|frame| frame.get("shot").is_none()),
+            "nothing is asked before the hello"
+        );
+        assert_eq!(hub.shot(id), Progress::Pending);
+        device.send(CAPS);
+        assert_eq!(request(&mut device), Some(id));
+        let frame = Frame::from_levels(8, 4, &[3; 32]).unwrap();
+        for line in reply_frames(id, &frame) {
+            device.send_line(&line);
+        }
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Done(frame));
+    }
+
+    /// AH-349: just after it starts the device has drawn nothing; it is asked again until it has.
+    #[test]
+    fn a_device_that_has_drawn_nothing_yet_is_asked_again() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_shot().expect("a screenshot starts");
+        assert_eq!(request(&mut device), Some(id));
+        device.send(&format!(r#"{{"shot":{{"id":{id},"error":"no_frame"}}}}"#));
+        assert_eq!(hub.shot(id), Progress::Pending);
+        assert_eq!(request(&mut device), Some(id), "asked again");
+        let frame = Frame::from_levels(8, 4, &[0; 32]).unwrap();
+        for line in reply_frames(id, &frame) {
+            device.send_line(&line);
+        }
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Done(frame));
     }
 
     #[test]
@@ -609,6 +670,35 @@ mod show {
             request(&mut device, "shot").and_then(|v| v.as_u64()),
             Some(u64::from(shot))
         );
+    }
+
+    /// AH-349: a request made while the device is still starting waits for its hello.
+    #[test]
+    fn a_request_before_the_hello_waits_for_it() {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        let id = hub
+            .start_show(weather())
+            .expect("the request waits for the device");
+        let deadline = Instant::now() + Duration::from_millis(600);
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            assert!(
+                value.get("show").is_none(),
+                "nothing is asked before the hello"
+            );
+        }
+        device.send(CAPS);
+        let asked = request(&mut device, "show").expect("the request after the hello");
+        assert_eq!(asked["id"], serde_json::json!(id));
+        device.send(&format!(
+            r#"{{"shown":{{"id":{id},"page":"weather","view":1,"orientation":"portrait","auto":false}}}}"#
+        ));
+        assert!(matches!(outcome(&hub, id, WAIT), Progress::Done(_)));
     }
 
     #[test]

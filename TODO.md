@@ -1023,6 +1023,44 @@ AH-327, AH-328 and AH-329 when convenient.
   view in portrait on the panel and in the PNG; `--orientation auto` hands the layout back to the
   accelerometer; a restart forgets the forced orientation. Record versions and times in `DONE.md`.
 
+- [ ] **AH-349 — The first HUD request after the device starts fails.**
+  Seen on 2026-12-04 (macOS, Sticky on USB, aHerald from AH-348 `13e1a2c`, firmware with HUD-017,
+  HUD-018 and HUD-019): nearly every first `--hud-screenshot` or `--hud-show` after the resident
+  started or the device was flashed failed ("did not answer in time" or "arrived damaged"); a retry
+  a few seconds later worked. A capture of the raw serial line showed why: opening the port resets
+  the board, its hello comes about 2 s later, a request sent before it is lost, and a screenshot
+  asked for 0.2 s after it is refused with `no_frame` (the first frame is not drawn yet); 2 s
+  after it the reply was whole. No log line was seen inside a reply.
+  - A request made before the hello since the port opened waits for it, then goes out; the time
+    limits count from then.
+  - A `no_frame` refusal is asked again, once a second, for up to 10 s from the request, before
+    the command line says so.
+  - The resident that held the port after `--quit` is AH-350.
+
+  Acceptance: a hub on a pseudo-terminal holds a screenshot and a show request until the hello and
+  then completes them; a `no_frame` refusal is asked again and the frame then arrives.
+
+  Hand check (open): flash the device or restart the resident, then at once `aherald --hud-show
+  clock --hud-screenshot c.png`: it succeeds on the first try, in both cases, three times each.
+
+- [ ] **AH-350 — A resident told to quit kept the HUD port.**
+  Seen once on 2026-12-04 (macOS, resident from AH-348 `13e1a2c` started with `nohup aherald
+  --resident`, `[remote]` on, `[hud] serial_port` set, the Sticky polling `GET /v1/hud` over Wi-Fi as
+  well): `aherald --quit` answered `bye`, but the process stayed and kept the serial port open; a
+  later `--quit` and `--status` said no resident was running, so its IPC listener had ended; the
+  port stayed busy for `idf.py app-flash` until the process got SIGTERM, which ended it at once.
+  So `Drop for Runtime` most likely hung after the quit: it stops the remote listener, forwarding
+  and the HUD hub (joining their threads) before it joins the IPC listener. Separately, a new
+  resident sometimes took the port within 2 s of a `--quit`, probably started by an agent hook's
+  `--notify`, which also blocks flashing.
+  - Find which join can wait without a limit (e.g. a remote connection thread, the hub's poller
+    or worker) and bound it; consider a watchdog that ends the process a few seconds after a quit.
+  - Document how to keep the HUD port free while flashing (for example `[hud] enabled = false`,
+    the tray switch, or a `--hud-pause`), so a hook-started resident does not take it.
+
+  Acceptance: a test that holds each stop path busy shows the resident still exits within a few
+  seconds of `--quit`; the flashing recipe in the docs.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.
