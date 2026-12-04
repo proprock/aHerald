@@ -1032,6 +1032,9 @@ AH-327, AH-328 and AH-329 when convenient.
   "Test session greeting" in `aHerald`: the card and the HUD's WAITS line carried the test session's
   name and folder. aHerald names a card from the event's session id, so the event itself most likely
   came with the background list's own session; not confirmed, as aHerald does not log hook events.
+  At 18:06, after aHerald restarted, the same happened again with no name at all: the WAITS line in
+  `aHerald` had a session id that had sent no statusLine report since the restart, while the asking
+  session (`aHerald-hud`) kept its name; so the event's id was not the asking session's.
   If it holds, it is Claude Code's to fix (to be reported there); check it when this ticket starts.
   Acceptance: a test for the chosen behaviour with a backgrounded session's events; a hand check that
   backgrounding a session leaves it on the HUD once.
