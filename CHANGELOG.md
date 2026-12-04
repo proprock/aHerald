@@ -23,6 +23,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 - `aherald --hud-show about` opens the HUD firmware's About page (aHerald-hud HUD-023); an older
   firmware ignores the name (AH-351).
 
+### Fixed
+- `--hud-show` and `--hud-screenshot` on Linux timed out every time: opening the port there does not
+  reset the device, so no hello came, and the request waited for one. It now waits at most 3 s
+  (AH-353).
+
 ## [0.21.0] - 2026-12-03
 
 ### Added

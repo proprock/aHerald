@@ -26,6 +26,10 @@ const WRITE_LIMIT: Duration = Duration::from_secs(1);
 /// How long a request waits for the device's hello, and a screenshot is asked again while the device
 /// has drawn nothing yet (AH-349): it starts about two seconds after the port's opening resets it.
 const START_WAIT: Duration = Duration::from_secs(10);
+/// How long a request waits for a hello after the port opened before it goes out anyway (AH-353):
+/// where opening the port does not reset the device (Linux), a running device says no hello while
+/// snapshots flow. A device the opening resets says it about two seconds later (AH-349).
+const HELLO_WAIT: Duration = Duration::from_secs(3);
 /// How often a screenshot is asked again after a `no_frame` refusal.
 const NO_FRAME_RETRY: Duration = Duration::from_secs(1);
 
@@ -70,8 +74,9 @@ struct Shared {
 /// the worker that sends the request and takes the reply.
 #[derive(Default)]
 struct ShotSlot {
-    /// The port is open.
+    /// The port is open, and since when.
     open: bool,
+    opened: Option<Instant>,
     /// Whether the device's last hello since the port opened named screenshots; `None` before one.
     capable: Option<bool>,
     /// The same for showing a page (AH-348).
@@ -383,6 +388,7 @@ impl Shared {
             return;
         }
         slot.open = open;
+        slot.opened = open.then(Instant::now);
         slot.capable = None;
         slot.show_capable = None;
         if !open {
@@ -405,7 +411,7 @@ impl Shared {
     fn shot_to_send(&self) -> Option<u32> {
         let mut slot = lock(&self.shot);
         let now = Instant::now();
-        let ready = slot.capable == Some(true) && slot.retry_at.is_none_or(|at| now >= at);
+        let ready = slot.may_send(slot.capable, now) && slot.retry_at.is_none_or(|at| now >= at);
         match std::mem::take(&mut slot.state) {
             ShotState::Wanted(id, _) if ready => {
                 slot.state = ShotState::Waiting(Capture::new(id, now));
@@ -418,22 +424,43 @@ impl Shared {
         }
     }
 
-    /// How long until a screenshot is asked again after `no_frame`, if one waits for that.
+    /// How long until a waiting request may go out: a screenshot asked again after `no_frame`, or
+    /// a request whose short wait for a hello ends (AH-353).
     fn retry_in(&self) -> Option<Duration> {
         let slot = lock(&self.shot);
-        match slot.state {
-            ShotState::Wanted(..) => slot
-                .retry_at
-                .map(|at| at.saturating_duration_since(Instant::now())),
+        let now = Instant::now();
+        let hello_due = |capable: Option<bool>| {
+            capable
+                .is_none()
+                .then_some(slot.opened)
+                .flatten()
+                .map(|at| (at + HELLO_WAIT).saturating_duration_since(now))
+        };
+        let shot = match slot.state {
+            ShotState::Wanted(..) => {
+                let retry = slot.retry_at.map(|at| at.saturating_duration_since(now));
+                match (retry, hello_due(slot.capable)) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                }
+            }
             _ => None,
+        };
+        let show = match slot.show {
+            ShowState::Wanted(..) => hello_due(slot.show_capable),
+            _ => None,
+        };
+        match (shot, show) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
     }
 
     /// The request to show a page to send now; it then counts as sent.
     fn show_to_send(&self) -> Option<(u32, Show)> {
         let mut slot = lock(&self.shot);
-        if slot.show_capable != Some(true) {
-            // Not before the device's hello since the port opened (AH-349).
+        if !slot.may_send(slot.show_capable, Instant::now()) {
+            // Not before the device's hello since the port opened (AH-349), or a short wait for it.
             return None;
         }
         match std::mem::take(&mut slot.show) {
@@ -482,6 +509,17 @@ impl Shared {
                 false
             }
             _ => false,
+        }
+    }
+}
+
+impl ShotSlot {
+    /// Whether a request may go out: the hello since the port opened named it, or none came within
+    /// [`HELLO_WAIT`] (AH-353).
+    fn may_send(&self, capable: Option<bool>, now: Instant) -> bool {
+        match capable {
+            Some(capable) => capable,
+            None => self.opened.is_some_and(|at| now >= at + HELLO_WAIT),
         }
     }
 }

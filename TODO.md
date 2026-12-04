@@ -1071,6 +1071,17 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-353 — On Linux every HUD request timed out waiting for the hello.**
+  Found on 2026-12-04 (Ubuntu 22.04, Sticky on USB, aHerald 0.21.0 from AH-351, firmware with
+  HUD-023): `--hud-show about` always ended "did not answer in time", even after replugging. strace
+  of the resident showed snapshots written to the port and nothing read; a raw open as aHerald does
+  it read nothing for 8 s: opening the port does not reset the board on Linux, and the firmware says
+  hello again only after 60 s without frames. AH-349 held a request until a hello, so it never went
+  out. Fixed on `fix/AH-353-hud-no-hello`: a request waits for the hello for at most 3 s after the
+  port opened. Hand check (open): with the resident running for a while, `aherald --hud-show about
+  --hud-screenshot about.png` succeeds on the first try on Linux, and still on macOS right after the
+  resident starts.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

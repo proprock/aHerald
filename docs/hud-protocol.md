@@ -84,7 +84,9 @@ most 32 sessions and forgets the one with the oldest `since` first.
 as a PNG (AH-347). It exists only on the serial link: never over Wi-Fi or a relay, and a device answers
 it only on the cable. A device that announced `"shot"` in its hello's `caps` takes it; aHerald refuses
 at once ("firmware too old") when the last hello since the port opened had no such cap, and otherwise
-sends the request and waits.
+sends the request and waits. Without a hello since the port opened it holds the request for up to
+3 s, as a device the opening resets says hello about 2 s later; a device already running (opening
+the port on Linux does not reset it) gets the request then (AH-349, AH-353).
 
 - Host to device: `{"shot":<id>}`. `<id>` is an integer from 1 to 4294967295 that the host picks; the
   device copies it into every reply, so a reply to an earlier request is told apart.
