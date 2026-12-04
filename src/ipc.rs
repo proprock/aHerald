@@ -60,6 +60,14 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
     },
+    /// `aherald --hud-show` (AH-348): with `show` asks the HUD on the serial cable to show a page,
+    /// with `id` asks how that request stands. Answered at once.
+    HudShow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show: Option<crate::hud_show::Show>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     CodexContext {
         report: crate::codex_context::Report,
     },
@@ -104,6 +112,9 @@ pub enum Response {
     },
     HudShot {
         shot: crate::hud_shot::ShotReply,
+    },
+    HudShow {
+        show: crate::hud_show::ShowReply,
     },
 }
 #[cfg(windows)]

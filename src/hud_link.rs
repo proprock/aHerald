@@ -10,15 +10,18 @@ pub const MAX_LINE: usize = 4096;
 /// What a device may send.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
-    /// `shot`: its `caps` name screenshots (AH-347).
+    /// Its `caps` name screenshots (`shot`, AH-347) and showing a page (`show`, AH-348).
     Hello {
         shot: bool,
+        show: bool,
     },
     Provisioned {
         ok: bool,
     },
     /// A reply to a screenshot request.
     Shot(crate::hud_shot::Reply),
+    /// The answer to a request to show a page.
+    Shown(crate::hud_show::Shown),
 }
 
 /// IEEE 802.3 CRC-32, as `zlib.crc32`.
@@ -63,11 +66,15 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let object = value.as_object()?;
     if let Some(hello) = object.get("hello").filter(|h| h.is_object()) {
-        let shot = hello
-            .get("caps")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|caps| caps.iter().any(|cap| cap == "shot"));
-        return Some(Incoming::Hello { shot });
+        let caps = hello.get("caps").and_then(serde_json::Value::as_array);
+        let cap = |name: &str| caps.is_some_and(|caps| caps.iter().any(|cap| cap == name));
+        return Some(Incoming::Hello {
+            shot: cap("shot"),
+            show: cap("show"),
+        });
+    }
+    if let Some(shown) = object.get("shown") {
+        return crate::hud_show::parse_shown(shown).map(Incoming::Shown);
     }
     if let Some(shot) = object.get("shot") {
         return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);

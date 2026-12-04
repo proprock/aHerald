@@ -23,7 +23,10 @@ fn a_hello_frame_is_read() {
     let line = frame(json);
     assert_eq!(
         parse_line(line.trim_end().as_bytes()),
-        Some(Incoming::Hello { shot: false })
+        Some(Incoming::Hello {
+            shot: false,
+            show: false
+        })
     );
 }
 
@@ -48,7 +51,7 @@ fn a_hello_names_whether_the_device_takes_screenshots() {
         let line = frame(json);
         assert_eq!(
             parse_line(line.trim_end().as_bytes()),
-            Some(Incoming::Hello { shot }),
+            Some(Incoming::Hello { shot, show: false }),
             "{json}"
         );
     }
@@ -99,4 +102,23 @@ fn an_overlong_line_is_dropped_whole() {
     let long = vec![b'x'; MAX_LINE + 10];
     assert!(lines.push(&long).is_empty());
     assert_eq!(lines.push(b"tail\nnext\n"), [b"next".to_vec()]);
+}
+
+/// AH-348: `"show"` in `caps` names the request that shows a page, apart from screenshots.
+#[test]
+fn a_hello_names_whether_the_device_shows_pages_on_request() {
+    for (caps, shot, show) in [
+        (r#"["shot","show"]"#, true, true),
+        (r#"["show"]"#, false, true),
+        (r#"["shot"]"#, true, false),
+    ] {
+        let line = frame(&format!(
+            r#"{{"hello":{{"fw":"0.3.0","proto":[1],"caps":{caps}}}}}"#
+        ));
+        assert_eq!(
+            parse_line(line.trim_end().as_bytes()),
+            Some(Incoming::Hello { shot, show }),
+            "{caps}"
+        );
+    }
 }

@@ -1001,6 +1001,28 @@ AH-327, AH-328 and AH-329 when convenient.
   5 s; agent events during the transfer still reach the panel. Record the OS, aHerald version,
   firmware commit and times in `DONE.md`.
 
+- [ ] **AH-348 — Switch the HUD's page and orientation over USB.**
+  Asked by the owner on 2026-12-04 ("expand api a bit to be able to switch pages + orientation, it
+  makes life easier"), so that with AH-347 any page can be looked at in either orientation without
+  touching the device. Depends on AH-347; the firmware side is aHerald-hud's HUD-019.
+  - Protocol: `docs/hud-protocol.md`, "Show a page (USB only)": `{"show":{"id","page","view",
+    "orientation"}}` to the device, `{"shown":{…}}` back once the panel is refreshed, `"show"` in the
+    hello's `caps`. Fixtures in `tests/fixtures/hud/show/`.
+  - `aherald --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]` goes through the
+    running resident like `--hud-screenshot`; with `--hud-screenshot PATH` as well it shows first,
+    waits for the answer, then takes the screenshot. `PAGE` may be `current`.
+  - Same errors as the screenshot; one request in flight; nothing is written to the device's flash.
+
+  Acceptance: the request and answer fixtures are written and read; a bad page, view or orientation
+  is refused by the CLI before anything is sent; a hub on a pseudo-terminal sends the request and
+  returns the answer, refuses at once for a hello without the cap and times out; show then shoot
+  runs in that order.
+
+  Hand check (still open): firmware from HUD-019, resident from this branch. `aherald --hud-show
+  weather --view 1 --orientation portrait --hud-screenshot w.png` shows the Weather page's second
+  view in portrait on the panel and in the PNG; `--orientation auto` hands the layout back to the
+  accelerometer; a restart forgets the forced orientation. Record versions and times in `DONE.md`.
+
 - [ ] **AH-339 — Hook setup duplicates entries installed through another path to the same executable.**
   Found on 2026-12-02 (macOS 26, aHerald 0.20.0) while setting up a new Mac.
   - `/opt/homebrew/bin/aherald` is a symlink to `/Applications/aHerald.app/Contents/MacOS/aherald`.

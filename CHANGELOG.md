@@ -15,6 +15,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   screen it shows, and the command writes it as a PNG. USB only; needs firmware that announces
   screenshots in its hello (aHerald-hud HUD-018). Protocol v1 gains the `shot` request, its chunked
   reply and the hello's optional `caps` (AH-347).
+- `aherald --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]`: the HUD device on the
+  serial cable shows that page, view and orientation, as its buttons would, and with
+  `--hud-screenshot` the screenshot is taken once it shows. USB only; needs firmware that names
+  `"show"` in its hello's `caps` (aHerald-hud HUD-019). Protocol v1 gains the `show` request and its
+  `shown` answer (AH-348).
 
 ## [0.21.0] - 2026-12-03
 

@@ -28,6 +28,8 @@ pub enum Operation {
     UninstallHooks,
     RawOutput,
     HudScreenshot,
+    /// `--hud-show`, with `--hud-screenshot` afterwards when given too.
+    HudShow,
     /// Internal: the resident process that a launcher started (`--resident-child SCOPE --config PATH`).
     ResidentChild,
     /// Internal: the process that shows one card (`--display-child --config PATH`, event on stdin).
@@ -100,6 +102,8 @@ pub struct Cli {
     pub raw_source: Option<crate::ipc::RawSource>,
     /// Where `--hud-screenshot` writes the PNG.
     pub screenshot: Option<PathBuf>,
+    /// What `--hud-show` asks the HUD to show (AH-348).
+    pub show: Option<crate::hud_show::Show>,
 }
 
 /// The text of `--help`, grouped by purpose. Every public flag appears here; the internal
@@ -133,6 +137,10 @@ pub fn help() -> &'static str {
         "                                  resident first if it holds the port.\n",
         "  --hud-screenshot PATH           Ask the HUD device on the serial cable, through the running\n",
         "                                  resident, for the screen it shows and write it to PATH as a PNG.\n",
+        "  --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]\n",
+        "                                  Make the HUD device on the serial cable show PAGE (or current),\n",
+        "                                  in view N, held in one orientation or turning with the device;\n",
+        "                                  with --hud-screenshot, take the screenshot once it shows.\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -187,6 +195,12 @@ impl Cli {
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut cli = Self::default();
         let mut raw_kind = None;
+        // --hud-show's page, --view and --orientation, checked together at the end (AH-348).
+        let (mut show_page, mut show_view, mut show_orientation): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = (None, None, None);
         let mut args = args.into_iter().peekable();
         // The re-entry flags of the program's own child processes: only ever the first argument
         // (a restart prefix, then at most one more), never part of a user's command line.
@@ -324,11 +338,35 @@ impl Cli {
                     cli.hooks_agent = Some(Agent::from_name(&name).ok_or("unknown agent")?);
                 }
                 "--hud-screenshot" => {
-                    if cli.operation.replace(Operation::HudScreenshot).is_some() {
+                    // After --hud-show it is the screenshot taken once the page shows.
+                    if cli.screenshot.is_some()
+                        || !matches!(cli.operation, None | Some(Operation::HudShow))
+                    {
                         return Err("conflicting explicit operations".into());
                     }
+                    cli.operation.get_or_insert(Operation::HudScreenshot);
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
+                }
+                "--hud-show" => {
+                    if !matches!(cli.operation, None | Some(Operation::HudScreenshot))
+                        || show_page.is_some()
+                    {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    cli.operation = Some(Operation::HudShow);
+                    show_page = Some(args.next().ok_or("--hud-show requires a page")?);
+                }
+                "--view" | "--orientation" => {
+                    let slot = if arg == "--view" {
+                        &mut show_view
+                    } else {
+                        &mut show_orientation
+                    };
+                    let value = args.next().ok_or(format!("{arg} requires a value"))?;
+                    if slot.replace(value).is_some() {
+                        return Err(format!("duplicate {arg}"));
+                    }
                 }
                 "--raw-output" => {
                     if cli.operation.replace(Operation::RawOutput).is_some() {
@@ -443,6 +481,7 @@ impl Cli {
                     | Operation::RemoteInfo
                     | Operation::HudProvision
                     | Operation::HudScreenshot
+                    | Operation::HudShow
             )
         ) && cli.mode.is_some()
         {
@@ -481,6 +520,16 @@ impl Cli {
                 || cli.apply)
         {
             return Err("--raw-output only accepts --harness".into());
+        }
+        if (show_view.is_some() || show_orientation.is_some()) && show_page.is_none() {
+            return Err("--view and --orientation are only valid with --hud-show".into());
+        }
+        if let Some(page) = show_page {
+            cli.show = Some(crate::hud_show::Show::new(
+                &page,
+                show_view.as_deref(),
+                show_orientation.as_deref(),
+            )?);
         }
         if let Some(kind) = raw_kind {
             use crate::ipc::RawSource;
@@ -650,6 +699,12 @@ mod tests {
         ("--hook", &["--hook"]),
         ("--hud-provision", &["--hud-provision"]),
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
+        ("--hud-show", &["--hud-show", "weather"]),
+        ("--view", &["--hud-show", "clock", "--view", "1"]),
+        (
+            "--orientation",
+            &["--hud-show", "current", "--orientation", "portrait"],
+        ),
         (
             "--hooks-file",
             &["--install-hooks", "claude", "--hooks-file", "settings.json"],
@@ -771,6 +826,42 @@ mod tests {
                     "{operation:?} {flag:?} with mode = \"transient\""
                 );
             }
+        }
+    }
+
+    /// AH-348: `--hud-show` checks its values before anything is sent, and chains a screenshot.
+    #[test]
+    fn hud_show_checks_its_values_and_chains_a_screenshot() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        let cli = parse(&[
+            "--hud-show",
+            "weather",
+            "--view",
+            "1",
+            "--orientation",
+            "portrait",
+            "--hud-screenshot",
+            "w.png",
+        ])
+        .unwrap();
+        assert_eq!(cli.operation, Some(Operation::HudShow));
+        assert_eq!(cli.screenshot, Some(PathBuf::from("w.png")));
+        assert_eq!(
+            cli.show,
+            Some(crate::hud_show::Show::new("weather", Some("1"), Some("portrait")).unwrap())
+        );
+        let first_shot = parse(&["--hud-screenshot", "w.png", "--hud-show", "home"]).unwrap();
+        assert_eq!(first_shot.operation, Some(Operation::HudShow));
+        for bad in [
+            &["--hud-show", "calendar"][..],
+            &["--hud-show", "clock", "--view", "x"],
+            &["--hud-show", "clock", "--orientation", "upside"],
+            &["--view", "1"],
+            &["--hud-show", "clock", "--hud-show", "home"],
+            &["--hud-show", "clock", "--status"],
+            &["--hud-show"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
         }
     }
 

@@ -68,13 +68,15 @@ most 32 sessions and forgets the one with the oldest `since` first.
 - Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
   list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
-  screenshot (AH-347). A hello without `caps` takes none.
+  screenshot (AH-347), `"show"` for showing a page (AH-348). A hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
   - `AHUD1 <crc32> {"shot":<id>}` when the user runs `aherald --hud-screenshot` (see Screenshot).
-- Nothing else exists. The host ignores anything it receives except `hello`, `shot` replies to its
-  own request, and `provisioned` while `--hud-provision` waits for it (see Provisioning).
+  - `AHUD1 <crc32> {"show":{…}}` when the user runs `aherald --hud-show` (see Show a page).
+- Nothing else exists. The host ignores anything it receives except `hello`, `shot` and `shown`
+  replies to its own requests, and `provisioned` while `--hud-provision` waits for it (see
+  Provisioning).
 
 ## Screenshot (USB only)
 
@@ -126,6 +128,45 @@ the reply.
 Fixtures: [`tests/fixtures/hud/shot/`](../tests/fixtures/hud/shot/) holds a 158 × 120 frame
 (`frame.pgm`), the request (`request.txt`) and the two-chunk reply the reference encoder writes for it
 (`reply.txt`), made by `scripts/make-hud-shot-fixture.py`.
+
+## Show a page (USB only)
+
+`aherald --hud-show PAGE [--view N] [--orientation O]` makes the device on the cable show a page, in
+a view and an orientation, as if its buttons had been pressed (AH-348); with `--hud-screenshot` it
+then takes the screenshot of it. Like the screenshot it exists only on the serial link, needs
+`"show"` in the hello's `caps` (aHerald refuses at once when the last hello had none) and changes
+nothing the device keeps: no setting or view is written to its flash, so a restart shows what the
+buttons last chose.
+
+- Host to device, every field but `id` optional:
+
+  ```json
+  {"show":{"id":3,"page":"weather","view":1,"orientation":"portrait"}}
+  ```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | 1 to 4294967295, picked by the host and copied into the answer. |
+| `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather` or `settings`. It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
+| `view` | The page's view, 0 for the first; one past the page's last view shows the last. Without `page`, the page shown now. |
+| `orientation` | `landscape` or `portrait` holds that layout, whichever way the device stands, until `auto` hands it back to the accelerometer or the device restarts. |
+
+  An unknown `page` or `orientation`, a `view` that is not a whole number from 0, and unknown fields
+  are ignored; the rest of the record still applies.
+- Device to host, once the page is drawn and the panel refreshed:
+
+  ```json
+  {"shown":{"id":3,"page":"weather","view":1,"orientation":"portrait","auto":false}}
+  ```
+
+  `page`, `view` and `orientation` are what the panel shows now (`orientation` is `landscape`,
+  `portrait`, `landscape_flipped` or `portrait_flipped`); `auto` says whether the accelerometer
+  decides it.
+- The host keeps one request in flight and waits 10 s for the answer (a full greyscale refresh takes
+  about 2 s). A screenshot taken after the answer shows the new page.
+
+Fixtures: [`tests/fixtures/hud/show/`](../tests/fixtures/hud/show/) holds a request
+(`request.txt`) and an answer (`shown.txt`).
 
 ## Wi-Fi (HTTP on the `[remote]` listener)
 
