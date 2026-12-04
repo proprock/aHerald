@@ -408,6 +408,11 @@ loopback. It sends them with the HUD token over the cable and says whether the d
 The device stores them; the password is kept by the device, not by aHerald. Then start aHerald again
 with `[hud]` and `[remote]` on.
 
+Firmware that keeps several networks (the hello's `"networks"` cap) adds each provisioned network to
+its list, or replaces the one with the same name, each with its own address, and joins the
+strongest one in range. With the resident stopped, `aherald --hud-networks` lists them (name,
+address, open; never a password) and `aherald --hud-forget-wifi SSID` removes one (AH-356).
+
 ### A screenshot of the HUD (AH-347)
 
 With the device on its cable and the resident running with `[hud] serial_port`, run:

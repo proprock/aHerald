@@ -53,6 +53,7 @@ impl Operation {
             "--status" => Self::Status,
             "--remote-info" => Self::RemoteInfo,
             "--hud-provision" => Self::HudProvision,
+            "--hud-networks" => Self::HudNetworks,
             "--quit" => Self::Quit,
             "--help" => Self::Help,
             "--version" => Self::Version,
@@ -141,6 +142,9 @@ pub fn help() -> &'static str {
         "  --hud-provision                 Give the HUD device on [hud] serial_port the Wi-Fi network (typed\n",
         "                                  at a prompt), the address to poll and the HUD token. Stop the\n",
         "                                  resident first if it holds the port.\n",
+        "  --hud-networks                  List the Wi-Fi networks the HUD device on [hud] serial_port keeps\n",
+        "                                  (name, address, open), never their passwords.\n",
+        "  --hud-forget-wifi SSID          Make the HUD device on [hud] serial_port forget a Wi-Fi network.\n",
         "  --hud-screenshot PATH           Ask the HUD device on the serial cable, through the running\n",
         "                                  resident, for the screen it shows and write it to PATH as a PNG.\n",
         "  --hud-show PAGE [--view N] [--orientation landscape|portrait|auto]\n",
@@ -354,6 +358,15 @@ impl Cli {
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
                 }
+                "--hud-forget-wifi" => {
+                    if cli.operation.replace(Operation::HudForgetWifi).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let ssid = args
+                        .next()
+                        .ok_or("--hud-forget-wifi requires a network name")?;
+                    cli.forget_ssid = Some(ssid);
+                }
                 "--hud-show" => {
                     if !matches!(cli.operation, None | Some(Operation::HudScreenshot))
                         || show_page.is_some()
@@ -486,6 +499,8 @@ impl Cli {
                     | Operation::Demo
                     | Operation::RemoteInfo
                     | Operation::HudProvision
+                    | Operation::HudNetworks
+                    | Operation::HudForgetWifi
                     | Operation::HudScreenshot
                     | Operation::HudShow
             )
@@ -704,6 +719,8 @@ mod tests {
         ("--help", &["--help"]),
         ("--hook", &["--hook"]),
         ("--hud-provision", &["--hud-provision"]),
+        ("--hud-networks", &["--hud-networks"]),
+        ("--hud-forget-wifi", &["--hud-forget-wifi", "Home"]),
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         ("--hud-show", &["--hud-show", "weather"]),
         ("--view", &["--hud-show", "clock", "--view", "1"]),

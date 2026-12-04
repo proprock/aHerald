@@ -89,6 +89,30 @@ fn check_url(url: &str) -> Result<(), String> {
 
 /// Opens `port`, sends the provisioning frame and waits for the device's answer.
 pub fn run(port: &str, provision: &Provision, timeout: Duration) -> Result<Outcome, String> {
+    let answer = exchange(
+        port,
+        provision.frame().0.as_bytes(),
+        timeout,
+        |incoming| match incoming {
+            Incoming::Provisioned { ok } => Some(ok),
+            _ => None,
+        },
+    )?;
+    Ok(match answer {
+        Some(true) => Outcome::Provisioned,
+        Some(false) => Outcome::Refused,
+        None => Outcome::NoAnswer,
+    })
+}
+
+/// Opens `port` exclusively, writes `request` and waits up to `timeout` for the first line `pick`
+/// takes; `None` when none came. Shared by the cable-only records (provisioning, AH-356's networks).
+pub fn exchange<T>(
+    port: &str,
+    request: &[u8],
+    timeout: Duration,
+    mut pick: impl FnMut(Incoming) -> Option<T>,
+) -> Result<Option<T>, String> {
     let mut device = Port::open(port).map_err(|error| {
         if error.kind() == std::io::ErrorKind::ResourceBusy
             || error.raw_os_error() == Some(BUSY)
@@ -102,7 +126,7 @@ pub fn run(port: &str, provision: &Provision, timeout: Duration) -> Result<Outco
     })?;
     let waker = Waker::new().map_err(|e| format!("cannot wait on the serial port ({e})"))?;
     device
-        .write_all(provision.frame().0.as_bytes(), Duration::from_secs(1))
+        .write_all(request, Duration::from_secs(1))
         .map_err(|e| format!("cannot write to the serial port {port} ({e})"))?;
     let deadline = Instant::now() + timeout;
     let mut lines = Lines::default();
@@ -110,7 +134,7 @@ pub fn run(port: &str, provision: &Provision, timeout: Duration) -> Result<Outco
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Ok(Outcome::NoAnswer);
+            return Ok(None);
         }
         if device
             .wait(&waker, left)
@@ -123,12 +147,8 @@ pub fn run(port: &str, provision: &Provision, timeout: Duration) -> Result<Outco
             .read(&mut buffer)
             .map_err(|e| format!("cannot read the serial port {port} ({e})"))?;
         for line in lines.push(&buffer[..n]) {
-            if let Some(Incoming::Provisioned { ok }) = parse_line(&line) {
-                return Ok(if ok {
-                    Outcome::Provisioned
-                } else {
-                    Outcome::Refused
-                });
+            if let Some(answer) = parse_line(&line).and_then(&mut pick) {
+                return Ok(Some(answer));
             }
         }
     }

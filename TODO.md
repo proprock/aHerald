@@ -1071,6 +1071,14 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-356 — Several Wi-Fi networks on a HUD device.**
+  Asked by the owner on 2026-12-04: the Sticky moves between places with different networks. The
+  protocol gains the hello's `"networks"` cap, `{"networks":{}}` (list, never a password) and
+  `{"forget":{"ssid":…}}`, cable only; `provision` adds or replaces a network by SSID with its own
+  URL on such firmware. `aherald --hud-networks` and `--hud-forget-wifi SSID` send them.
+  Implemented on `feature/AH-356-hud-networks` with fixture tests. The firmware side is aHerald-hud
+  HUD-034. Hand check (open): with that firmware, provision two networks, list them, forget one.
+
 - [ ] **AH-355 — A closed wait card takes the HUD's Needs you screen down.**
   Asked by the owner on 2026-12-04: after a click closed aHerald's card for a wait, the Sticky kept
   its Needs you screen, as the session still waited. `Queue::dismiss` now tells the HUD, and the

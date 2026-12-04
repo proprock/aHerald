@@ -69,7 +69,8 @@ most 32 sessions and forgets the one with the oldest `since` first.
 - Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
   list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
-  screenshot (AH-347), `"show"` for showing a page (AH-348). A hello without `caps` takes none.
+  screenshot (AH-347), `"show"` for showing a page (AH-348), `"networks"` for several saved Wi-Fi networks (AH-356). A
+  hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
@@ -216,10 +217,26 @@ over USB, not even a heartbeat, and answers `503` on `/v1/hud`, so the device ma
   The user types the SSID and password at the `aherald --hud-provision` prompt; nothing is read from
   saved networks or credential stores.
 - The device stores the values in NVS and replies `{"provisioned":true}` or
-  `{"provisioned":false,"reason":"…"}`.
+  `{"provisioned":false,"reason":"…"}`. A device with the `"networks"` cap (AH-356) keeps a list of
+  networks: the record adds the network with its `url`, or replaces the one with the same SSID, and
+  sets the device's one `token`; it joins the strongest saved network in range. An older device keeps
+  only the last one.
 - The device never accepts this record over Wi-Fi.
 - aHerald checks the values before sending: SSID 1–32 bytes; password empty (open network) or 8–63
   characters; `url` is `http://HOST:PORT`, not loopback; token 64 hex characters. It waits 15 s for the
   answer.
 - The port is opened exclusively, so a running resident that holds it must be stopped first
   (`aherald --quit`).
+
+### Saved networks (cable only, AH-356)
+
+A device with the `"networks"` cap answers two more records, on the cable only; aHerald sends them
+without waiting for a hello (opening the port on Linux does not reset the device) and says the
+firmware is too old when no answer comes within 10 s. An older device ignores them.
+
+- `{"networks":{}}` → `{"networks":[{"ssid":"Home","url":"http://192.168.1.10:47821","open":false},…]}`:
+  each saved network's name, the address it polls there and whether it is open. Never a password.
+  `aherald --hud-networks` prints them.
+- `{"forget":{"ssid":"Home"}}` → `{"forgotten":true}`, or `{"forgotten":false,"reason":"…"}` when the
+  device keeps no such network. `aherald --hud-forget-wifi SSID` sends it; the SSID is checked as for
+  provisioning. A network the device is joined to is left at once.

@@ -85,6 +85,12 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
     if let Some(shot) = object.get("shot") {
         return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);
     }
+    if let Some(networks) = object.get("networks").filter(|n| n.is_array()) {
+        return crate::hud_networks::parse_list(networks).map(Incoming::Networks);
+    }
+    if let Some(ok) = object.get("forgotten").and_then(serde_json::Value::as_bool) {
+        return Some(Incoming::Forgotten { ok });
+    }
     let ok = object.get("provisioned")?.as_bool()?;
     Some(Incoming::Provisioned { ok })
 }
