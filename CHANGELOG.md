@@ -36,6 +36,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 - `--hud-show` and `--hud-screenshot` on Linux timed out every time: opening the port there does not
   reset the device, so no hello came, and the request waited for one. It now waits at most 3 s
   (AH-353).
+- Claude's 5-hour quota no longer disappears for minutes after the window resets: in auto mode a
+  statusLine report that lacks a window now takes it from the usage endpoint (AH-358).
 
 ## [0.21.0] - 2026-12-03
 
