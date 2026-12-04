@@ -1071,6 +1071,15 @@ AH-327, AH-328 and AH-329 when convenient.
   about --hud-screenshot about.png` in both orientations: the answer names `about` and the PNG shows
   the page.
 
+- [ ] **AH-357 — The tray's HUD switch does not outlive the resident.**
+  Seen on 2026-12-04 (Linux, 0.21.0+91c55b0): the owner switched the HUD off in the tray to free the
+  serial port for flashing; a resident started again (by systemd --user, after an agent hook) read
+  `[hud] enabled = true` from config.toml and took the port again. Decide whether the switch is to be
+  saved in config.toml (as the setup window saves settings) or the tray is to say that it lasts
+  until the resident restarts; either way, document it in docs/configuration.md. Acceptance: a test
+  for the chosen behaviour; a hand check that a restarted resident leaves the port free after the
+  switch.
+
 - [ ] **AH-356 — Several Wi-Fi networks on a HUD device.**
   Asked by the owner on 2026-12-04: the Sticky moves between places with different networks. The
   protocol gains the hello's `"networks"` cap, `{"networks":{}}` (list, never a password) and
