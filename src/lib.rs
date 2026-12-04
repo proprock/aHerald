@@ -151,6 +151,14 @@ pub use unsupported::resident;
 
 pub const NAME: &str = "aHerald";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The commit this binary was built from, `553862a` or `553862a.dirty`; empty without git (AH-352).
+pub const COMMIT: &str = "";
+
+/// `0.21.0+553862a`: the version and the commit, as `--version`, the About card and the tray show it.
+pub fn display_version(version: &str, commit: &str) -> String {
+    let _ = commit;
+    version.to_owned()
+}
 
 /// Unix milliseconds when this binary was built (stamped by `build.rs`).
 fn build_unix_ms() -> i64 {
@@ -203,9 +211,23 @@ mod build_stamp_tests {
         assert_eq!(build_stamp(1_793_746_355_000), "2026-11-03 22:52 UTC");
     }
 
+    /// AH-352: the commit follows the version as semver build metadata; none, the plain version.
+    #[test]
+    fn the_shown_version_names_the_commit() {
+        assert_eq!(display_version("0.21.0", "553862a"), "0.21.0+553862a");
+        assert_eq!(
+            display_version("0.21.0", "553862a.dirty"),
+            "0.21.0+553862a.dirty"
+        );
+        assert_eq!(display_version("0.21.0", ""), "0.21.0");
+    }
+
     #[test]
     fn the_version_line_and_about_text_carry_the_build_time() {
-        assert!(version_line().starts_with(&format!("{NAME} {VERSION} (built 20")));
+        assert!(version_line().starts_with(&format!(
+            "{NAME} {} (built 20",
+            display_version(VERSION, COMMIT)
+        )));
         assert!(about_card_text().contains("\nBuilt "));
         assert!(build_age_text().ends_with(" ago") || build_age_text().ends_with("just now"));
     }

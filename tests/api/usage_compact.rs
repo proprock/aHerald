@@ -105,5 +105,6 @@ fn a_usage_notice_is_its_text_and_about_is_built_when_read() {
     assert_eq!(UsageNotice::Text("x\ny".into()).text(), "x\ny");
     let about = UsageNotice::About.text();
     assert_eq!(about, aherald::about_card_text());
-    assert!(about.starts_with(&format!("aHerald\nVersion {}\nBuilt ", aherald::VERSION)));
+    let version = aherald::display_version(aherald::VERSION, aherald::COMMIT);
+    assert!(about.starts_with(&format!("aHerald\nVersion {version}\nBuilt ")));
 }
