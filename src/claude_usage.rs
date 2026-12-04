@@ -372,6 +372,12 @@ pub(crate) struct AutoUsage {
     backoff: Option<Duration>,
 }
 impl AutoUsage {
+    /// With `unix` as the clock that tells whether a window has reset (tests).
+    #[cfg(test)]
+    pub(crate) fn with_clock(_unix: fn() -> i64) -> Self {
+        Self::default()
+    }
+
     pub(crate) fn read(
         &mut self,
         now: Duration,
@@ -689,6 +695,53 @@ mod tests {
         assert!(text.contains("Week: 81% used"), "{text}");
         assert!(text.contains("Fable: 67% used"), "{text}");
         assert!(text.contains("(API 17s ago)"), "{text}");
+    }
+
+    #[test]
+    fn auto_fills_the_window_a_statusline_lacks_from_the_endpoint() {
+        // AH-358: right after the 5-hour window resets, the statusLine quota keeps only the
+        // 7-day window until Claude Code reports again; the endpoint already has the new one.
+        let interval = Duration::from_secs(300);
+        let mut auto = AutoUsage::with_clock(|| 1_000);
+        let statusline = || parse_response(br#"{"seven_day":{"utilization":81}}"#, None).ok();
+        let mut asked = false;
+        let filled = auto
+            .read(Duration::ZERO, interval, false, statusline(), || {
+                asked = true;
+                parse_response(
+                    br#"{"five_hour":{"utilization":2,"resets_at":"1970-01-01T05:00:00Z"},
+                         "seven_day":{"utilization":85}}"#,
+                    None,
+                )
+            })
+            .unwrap();
+        assert!(
+            asked,
+            "a statusLine without the 5-hour window asks the endpoint"
+        );
+        let bucket = &filled.buckets["claude"];
+        assert_eq!(bucket.primary.as_ref().unwrap().used_percent, Some(2.0));
+        assert_eq!(
+            bucket.secondary.as_ref().unwrap().used_percent,
+            Some(81.0),
+            "the statusLine's own window wins"
+        );
+    }
+
+    #[test]
+    fn auto_does_not_fill_a_window_with_one_that_has_reset() {
+        let interval = Duration::from_secs(300);
+        let mut auto = AutoUsage::with_clock(|| 20_000);
+        let statusline = || parse_response(br#"{"seven_day":{"utilization":81}}"#, None).ok();
+        let read = auto
+            .read(Duration::ZERO, interval, false, statusline(), || {
+                parse_response(
+                    br#"{"five_hour":{"utilization":2,"resets_at":"1970-01-01T05:00:00Z"}}"#,
+                    None,
+                )
+            })
+            .unwrap();
+        assert!(read.buckets["claude"].primary.is_none());
     }
 
     #[test]
