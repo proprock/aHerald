@@ -1027,6 +1027,12 @@ AH-327, AH-328 and AH-329 when convenient.
      left hanging (a Claude Code wait had hung for a month, the owner noted), but a quiet live
      session goes too;
   3. both, the time limit as a fallback.
+  Seen the same evening: with that console showing Claude Code's list of background sessions, a
+  question asked by another session (in `aHerald-hud`) came to aHerald as "Input required" for
+  "Test session greeting" in `aHerald`: the card and the HUD's WAITS line carried the test session's
+  name and folder. aHerald names a card from the event's session id, so the event itself most likely
+  came with the background list's own session; not confirmed, as aHerald does not log hook events.
+  If it holds, it is Claude Code's to fix (to be reported there); check it when this ticket starts.
   Acceptance: a test for the chosen behaviour with a backgrounded session's events; a hand check that
   backgrounding a session leaves it on the HUD once.
 
