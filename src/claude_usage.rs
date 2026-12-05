@@ -370,6 +370,8 @@ pub(crate) struct AutoUsage {
     error: Option<Error>,
     next: Duration,
     backoff: Option<Duration>,
+    /// The credential store refused the token: only a manual refresh asks it again (AH-362).
+    refused: bool,
     /// Unix seconds, to tell whether a window has reset; the system clock unless a test sets it.
     clock: Option<fn() -> i64>,
 }
@@ -422,8 +424,14 @@ impl AutoUsage {
                 .get("claude")
                 .is_some_and(|b| b.primary.is_none() || b.secondary.is_none())
         });
-        if (manual || partial || statusline.is_none()) && now >= self.next {
+        let due = if self.refused {
+            manual
+        } else {
+            (manual || partial || statusline.is_none()) && now >= self.next
+        };
+        if due {
             self.next = now.saturating_add(interval);
+            self.refused = false;
             match token() {
                 Ok(mut snapshot) => {
                     if let Some(fable) = &mut snapshot.claude_fable {
@@ -434,6 +442,7 @@ impl AutoUsage {
                     self.backoff = None;
                 }
                 Err(error) => {
+                    self.refused = matches!(error, Error::Credentials(_));
                     let backoff = self.backoff.unwrap_or(Duration::from_secs(10));
                     let delay = match &error {
                         Error::RateLimited(_, retry_after) => {
@@ -477,16 +486,23 @@ type Credentials = crate::https::Wiped<Vec<u8>>;
 /// The bytes are zeroed when dropped.
 #[cfg(target_os = "macos")]
 fn stored_credentials() -> Result<Credentials, Error> {
-    use crate::mac::keychain::{Failure, read};
-    read(KEYCHAIN_SERVICE).map_err(|failure| {
-        Error::Service(match failure {
-            Failure::Denied => {
-                "Claude credentials access denied (allow aHerald in the Keychain prompt)"
-            }
-            Failure::Unavailable => "Claude credentials unavailable (the Keychain is locked)",
-            Failure::NotFound | Failure::Other(_) => "Claude credentials unavailable",
-        })
-    })
+    crate::mac::keychain::read(KEYCHAIN_SERVICE).map_err(keychain_error)
+}
+
+/// A refused or locked Keychain is asked again only on a manual refresh, so it cannot show its
+/// prompt over and over (AH-362); a missing item is retried like any other failure.
+#[cfg(target_os = "macos")]
+fn keychain_error(failure: crate::mac::keychain::Failure) -> Error {
+    use crate::mac::keychain::Failure;
+    match failure {
+        Failure::Denied => Error::Credentials(
+            "Claude credentials access denied (allow it in the Keychain prompt, then refresh)",
+        ),
+        Failure::Unavailable => {
+            Error::Credentials("Claude credentials unavailable (the Keychain is locked; refresh)")
+        }
+        Failure::NotFound | Failure::Other(_) => Error::Service("Claude credentials unavailable"),
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
