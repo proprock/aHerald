@@ -95,6 +95,38 @@ mod tests {
     }
 
     #[test]
+    fn exit_statuses_of_the_security_tool_map_to_failures() {
+        // `security` exits with the low byte of the Security framework's `OSStatus`.
+        assert_eq!(classify_exit(44), Failure::NotFound);
+        assert_eq!(classify_exit(51), Failure::Denied);
+        assert_eq!(classify_exit(128), Failure::Denied);
+        assert_eq!(classify_exit(36), Failure::Unavailable);
+        assert_eq!(classify_exit(53), Failure::Unavailable);
+        assert_eq!(classify_exit(1), Failure::Other(1));
+    }
+
+    #[test]
+    fn the_tool_prints_the_item_whose_last_newline_is_dropped() {
+        let limit = std::time::Duration::from_secs(5);
+        let script = r#"printf '{"k":"v"}\n'"#;
+        let item = read_with("/bin/sh", &["-c", script], limit).unwrap();
+        assert_eq!(item.0, b"{\"k\":\"v\"}");
+        assert_eq!(
+            read_with("/bin/sh", &["-c", "exit 51"], limit).err(),
+            Some(Failure::Denied)
+        );
+        assert_eq!(
+            read_with("/nonexistent/security", &[], limit).err(),
+            Some(Failure::Unavailable)
+        );
+        // A prompt nobody answers in time ends the read; it is not retried by itself.
+        assert_eq!(
+            read_with("/bin/sleep", &["30"], std::time::Duration::from_millis(100)).err(),
+            Some(Failure::Unavailable)
+        );
+    }
+
+    #[test]
     fn an_item_that_does_not_exist_is_not_found_and_asks_for_nothing() {
         let service = format!("aherald-test-missing-{}", std::process::id());
         assert_eq!(read(&service).err(), Some(Failure::NotFound));
