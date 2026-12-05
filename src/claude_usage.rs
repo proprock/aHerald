@@ -873,6 +873,68 @@ mod tests {
         assert!(driver.view.error.is_none());
     }
 
+    /// Counts token reads that the credential store refuses (AH-362).
+    fn refusing_source(
+        source: crate::config::ClaudeUsageSource,
+    ) -> (
+        crate::usage_service::Driver<impl crate::usage_service::UsageSource>,
+        std::rc::Rc<std::cell::Cell<u32>>,
+    ) {
+        use crate::{agent::Agent, config::ClaudeUsageSource, usage_service::Driver};
+        let interval = Duration::from_secs(300);
+        let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = asked.clone();
+        let mut auto = AutoUsage::default();
+        let claude = ClaudeSource::new(source, move |now, manual| {
+            let token = || {
+                count.set(count.get() + 1);
+                Err(Error::Credentials("Claude credentials access denied"))
+            };
+            if source == ClaudeUsageSource::Auto {
+                auto.read(now, interval, manual, None, token)
+            } else {
+                read_with(source, token, || None)
+            }
+        });
+        (Driver::with_source(Agent::Claude, interval, claude), asked)
+    }
+
+    #[test]
+    fn a_credential_refusal_is_not_asked_again_until_a_manual_refresh() {
+        use crate::config::ClaudeUsageSource;
+        for source in [ClaudeUsageSource::Auto, ClaudeUsageSource::Token] {
+            let (mut driver, asked) = refusing_source(source);
+            driver.step(Duration::ZERO, false);
+            assert_eq!(asked.get(), 1, "{source:?}");
+            for secs in [10, 30, 70, 150, 310, 610, 3_600, 86_400] {
+                driver.step(Duration::from_secs(secs), false);
+            }
+            assert_eq!(asked.get(), 1, "{source:?}: asked again by itself");
+            let error = driver.view.error.clone().unwrap_or_default();
+            assert!(error.contains("denied"), "{source:?}: {error}");
+            driver.step(Duration::from_secs(86_401), true);
+            assert_eq!(asked.get(), 2, "{source:?}: a manual refresh asks again");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keychain_refusals_wait_for_a_manual_refresh_and_other_failures_retry() {
+        use crate::mac::keychain::Failure;
+        for failure in [Failure::Denied, Failure::Unavailable] {
+            assert!(
+                matches!(keychain_error(failure), Error::Credentials(_)),
+                "{failure:?}"
+            );
+        }
+        for failure in [Failure::NotFound, Failure::Other(-1)] {
+            assert!(
+                matches!(keychain_error(failure), Error::Service(_)),
+                "{failure:?}"
+            );
+        }
+    }
+
     #[test]
     fn invalid_optional_fable_data_does_not_hide_the_common_windows() {
         let text = card(
