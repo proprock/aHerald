@@ -60,8 +60,15 @@ supplies no reset time.
 up to one hour old. `rate_limits` is available for eligible subscription accounts
 and only after the first model response. The wrapper adds about 4 ms to a status line refresh (see docs/statusline-performance.md), which happens after
 each assistant message, and cannot slow the agent's turn. Claude Desktop does not run `statusLine` (a probe command in `settings.json` was never called by a
-Desktop session, 2026-10-29), so names and the statusLine quota reach cards only for Claude Code in a
+Desktop session, 2026-10-29), so the statusLine quota reaches aHerald only from Claude Code in a
 terminal or IDE; the token quota still works for Desktop.
+
+Session names also come from the hooks (AH-364): `SessionStart` and `UserPromptSubmit` carry
+`session_title` when the session has a custom title (`--name`, `/rename`, or a rename in Claude
+Desktop), and aHerald reads it from the `UserPromptSubmit` hook it already has. A session renamed
+in Desktop is therefore named on its cards from the next prompt on. Claude Code does not send the
+title it generates for an unnamed session, so such a session has no name in Desktop. The latest
+name from either source wins.
 
 ## Event mapping
 
@@ -167,8 +174,10 @@ Select the agent with `--hook --agent claude`; omitting `--agent` keeps the Code
 With `[claude.usage] enabled = true`, the resident polls
 `GET https://api.anthropic.com/api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`)
 in `token` mode or when `auto` has no usable statusLine quota. It reads the access token from
-`~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`), or from `Claude Code-credentials`
-in Keychain on macOS. The scheduled refresh interval defaults to 300 seconds.
+`~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`), or on macOS from the Keychain item
+`Claude Code-credentials` through `/usr/bin/security`, the tool Claude Code stores it with, so
+no prompt appears. A denied prompt or a locked Keychain is not retried by itself: refresh the
+usage card to ask again. The scheduled refresh interval defaults to 300 seconds.
 `five_hour` and `seven_day` `utilization` (percent) and `resets_at` (ISO 8601)
 feed the same tray tooltip, menu line and usage card as Codex; the tray icon bars follow Codex
 unless Claude is the only enabled agent. The details card mirrors the Codex layout: `Claude plan: <subscriptionType from the stored

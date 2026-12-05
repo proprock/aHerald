@@ -11,6 +11,18 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Added
+- Claude sessions get their names from the hooks too: a session named with `--name`, `/rename` or a
+  rename in Claude Desktop is named on its cards from its next prompt, so Claude Desktop sessions,
+  which run no statusLine, now have names. Generated titles are not sent by Claude Code (AH-364).
+
+### Fixed
+- macOS: the Claude quota reads Claude Code's login through `/usr/bin/security`, the tool Claude Code
+  stores it with, so the Keychain no longer asks for access after each update of aHerald or of the
+  login (AH-363).
+- A denied Keychain prompt or a Keychain locked after sleep is no longer asked again every few
+  seconds, which showed several prompts in a row; refresh the usage card to ask again (AH-362).
+
 ## [0.27.3] - 2026-12-04
 
 The HUD features need aHerald-hud 0.20.1 on the device; with older firmware they are refused with a

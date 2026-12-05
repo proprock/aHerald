@@ -97,7 +97,9 @@ See `docs/codex-hooks.md` and `docs/claude-hooks.md`.
   macOS may ask for permission the first time.
 - Claude quota (`[claude.usage]`, off by default) uses fresh statusLine quota in `auto`
   mode when available. Otherwise, or in `token` mode, it reads the login from the Keychain
-  item `Claude Code-credentials`, which can trigger a macOS access prompt. The token goes
+  item `Claude Code-credentials` through `/usr/bin/security`, the tool Claude Code stores it
+  with, so normally no prompt appears. If macOS asks anyway and you deny it, or the Keychain
+  is locked, aHerald asks again only when you refresh the usage card. The token goes
   only to `api.anthropic.com` and is never stored or logged. `statusline` mode uses only
   local quota reports.
 

@@ -1081,3 +1081,35 @@ AH-327, AH-328 and AH-329 when convenient.
   path to the same executable ends with exactly one aHerald entry per event (or none after uninstall)
   for Claude and Codex, entries aHerald does not own are untouched, and the backup behaviour matches
   the decision; `CHANGELOG.md` `[Unreleased]` notes the fix.
+
+## Milestone 17 — Claude on macOS and in Claude Desktop (2026-12-05)
+
+Asked by the owner on 2026-12-05: macOS asked several times in a row, after sleep too, for access
+to the `Claude Code-credentials` Keychain item although "Always Allow" had been chosen, and cards of
+Claude Desktop sessions had no session name. The owner agreed to read the item through
+`/usr/bin/security` (AH-363) on that date.
+
+- [ ] **AH-362 — A refused Keychain is not asked again by itself.** No dependencies.
+  A denied Keychain prompt or a Keychain locked after sleep made the quota poller retry after 10, 20,
+  40 ... seconds, each retry able to show the prompt again. Acceptance: unit tests show that neither
+  the `token` driver nor the `auto` source asks a refusing credential store again by itself and that a
+  manual refresh does (`claude_usage::tests::a_credential_refusal_is_not_asked_again_until_a_manual_refresh`,
+  `keychain_refusals_wait_for_a_manual_refresh_and_other_failures_retry`); the full checks pass on the
+  three platforms in CI.
+- [ ] **AH-363 — Read the Claude login through `/usr/bin/security`.** Depends on AH-362.
+  aHerald is signed ad hoc, so its "Always Allow" names one build, and Claude Code rewrites the item when
+  it refreshes its login. Claude Code writes the item with `/usr/bin/security`, which its access list
+  therefore trusts. Acceptance: the unit tests of `mac::keychain` and `mac::process`; the ignored
+  `a_readable_item_comes_back_byte_for_byte_and_is_cleaned_up` passes on a Mac; `docs/privacy.md`
+  says how the item is read. Manual check on hardware (record the macOS, Claude Code and aHerald
+  versions): with `[claude.usage] enabled = true`, start the installed build, put the Mac to sleep for
+  long enough that Claude Code refreshes its login, wake it, and see no Keychain prompt while the usage
+  card shows the quota.
+- [ ] **AH-364 — Name Claude sessions from the hooks' `session_title`.** No dependencies.
+  Claude Desktop runs no statusLine, so its cards had no name. Acceptance: unit tests show that the
+  Claude hook parser reads `session_title` cleaned and nothing of the prompt, and that the resident
+  names the session's later cards with it (`agent::session_title_tests`,
+  `resident_request::tests::a_claude_hook_title_names_the_session_for_later_cards`). Manual check on
+  hardware: in Claude Desktop rename a session, send one prompt, and see the name on the next card
+  (and on the HUD with `include_session_name`). Generated titles are out of scope: Claude Code does not
+  send them. The guest senders (`aherald-ping` and the shell senders) do not pass the title yet.
