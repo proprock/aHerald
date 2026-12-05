@@ -3,6 +3,46 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-364 — Name Claude sessions from the hooks' `session_title`.**
+  Asked by the owner on 2026-12-05: Claude Desktop runs no statusLine, so its cards had no name. The
+  Claude hook parser reads `session_title` (documented on `SessionStart` and `UserPromptSubmit`, hook
+  reference read 2026-12-05, Claude Code 2.1.332), cleaned, into `Event::session_name`; the resident
+  keeps it with the statusLine names, so cards, forwarding and the HUD use it. The prompt is never
+  read; generated titles are not sent by Claude Code. Red `f6852e1`, green `9fd2351`, PR #223.
+  - The guest senders (`aherald-ping`, shell senders) do not pass the title; not needed for Desktop.
+  - 2026-12-05 **checked by hand on hardware** (macOS on Apple Silicon, Claude Desktop with Claude
+    Code 2.1.332, the installed build of `fix/AH-362-claude-keychain-and-titles`, ad hoc signed): a
+    session renamed in Desktop was named on its next card.
+
+- [x] **AH-363 — Read the Claude login through `/usr/bin/security`.**
+  Asked by the owner on 2026-12-05 (the reading method agreed that day): macOS asked for the
+  `Claude Code-credentials` item at each start, 3–5 times in a row after sleep, despite "Always Allow".
+  aHerald is signed ad hoc, so its "Always Allow" named one build; Claude Code writes the item with
+  `/usr/bin/security`, which the item's access list trusts. `mac::keychain` now runs
+  `security find-generic-password -s … -w` through the new bounded runner `mac::process` (zeroing
+  output buffer, exit status, 120 s limit); exit statuses map to the old failures. Red `484717e`,
+  green `be16ab2`, PR #223.
+  - 2026-12-05 **ran locally** (macOS on Apple Silicon): the ignored
+    `a_readable_item_comes_back_byte_for_byte_and_is_cleaned_up` against the real Keychain passed.
+  - 2026-12-05 **checked by hand on hardware** (same Mac and build): no prompt at the resident's
+    start; once the Claude Code CLI had refreshed the login, the token quota showed. Claude Desktop
+    does not refresh this item: the token had expired at 06:09 and the item was last updated the
+    evening before, so a Desktop-only user gets the token quota after the CLI runs.
+  - Check after sleep: AH-365.
+
+- [x] **AH-362 — A refused Keychain is not asked again by itself.**
+  The Claude quota poller retried a denied Keychain prompt or a Keychain locked after sleep after 10,
+  20, 40 ... seconds, each retry able to show the prompt again. Such failures are now
+  `Error::Credentials`; neither the `token` driver nor the `auto` source retries them by itself, and a
+  manual refresh of the usage card asks again. Red `3c13efe`, green `4025c81`, PR #223.
+  - `python scripts/kaboost_audit_tdd.py` over the PR: the named tests of AH-362, AH-363 and AH-364
+    fail on red and pass on green.
+  - 2026-12-05 **ran locally** (macOS on Apple Silicon): fmt, clippy `-D warnings`,
+    `cargo test --workspace --all-targets` and `--doc`, all passed.
+  - **Compiled/tested in CI only** on Windows and Linux: CI run 47549371242 on `6f99eff` passed
+    (format, build and test on windows-latest, ubuntu-22.04 and macos-15, MSRV builds, dependency
+    audit, Linux package and console setup).
+
 - [x] **AH-358 — Claude's 5h quota missing right after the window reset.**
   Seen on 2026-12-04 at 17:30: the tray read `5h — / —` and the HUD showed 5H as `-` while the usage
   endpoint answered `five_hour` 2% (checked by hand, field names and windows only); minutes later
