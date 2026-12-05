@@ -126,6 +126,8 @@ fn parse_claude_hook(bytes: &[u8]) -> Result<Option<Event>, String> {
         agent_id: Option<String>,
         tool_use_id: Option<String>,
         cwd: Option<serde_json::Value>,
+        /// Documented on `SessionStart` and `UserPromptSubmit`; a wrong type costs only it.
+        session_title: Option<serde_json::Value>,
     }
     let hook: Hook = serde_json::from_slice(bytes).map_err(|_| "invalid hook JSON")?;
     let mut ended = false;
@@ -168,6 +170,11 @@ fn parse_claude_hook(bytes: &[u8]) -> Result<Option<Event>, String> {
         activity,
         folder: crate::events::hook_folder(hook.cwd),
         message: None,
+        session_name: hook
+            .session_title
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .and_then(crate::session_source::clean),
     };
     event.validate()?;
     Ok(Some(event))

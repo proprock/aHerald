@@ -588,6 +588,7 @@ fn claude_event(kind: aherald::events::Kind, ended: bool) -> aherald::events::Ev
         activity: false,
         folder: None,
         message: None,
+        session_name: None,
     }
 }
 
