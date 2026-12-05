@@ -1512,6 +1512,31 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_hook_title_names_the_session_for_later_cards() {
+        let mut state = state(8);
+        let mut event = crate::agent::Agent::Claude
+            .parse_hook(br#"{"hook_event_name":"UserPromptSubmit","session_id":"respond-title-test"}"#)
+            .unwrap()
+            .unwrap();
+        event.session_name = Some("Renamed\u{7} by hand".into());
+        let (response, _) = respond(Request::Event { event }, &mut state, &Config::default(), 0);
+        assert!(matches!(response, Response::Accepted));
+        assert_eq!(
+            crate::session_source::claude_name("respond-title-test").as_deref(),
+            Some("Renamed by hand")
+        );
+        // A Codex event cannot name a Claude session.
+        let mut codex = crate::events::parse_hook(
+            br#"{"hook_event_name":"Stop","session_id":"respond-title-codex"}"#,
+        )
+        .unwrap()
+        .unwrap();
+        codex.session_name = Some("Codex".into());
+        respond(Request::Event { event: codex }, &mut state, &Config::default(), 0);
+        assert_eq!(crate::session_source::claude_name("respond-title-codex"), None);
+    }
+
+    #[test]
     fn a_statusline_report_is_stored_and_acknowledged_without_touching_the_queue() {
         let mut state = state(8);
         let report = crate::statusline::Report {

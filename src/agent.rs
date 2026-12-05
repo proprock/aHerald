@@ -197,3 +197,35 @@ mod background_work_tests {
         assert!(!busy(b"{"));
     }
 }
+
+#[cfg(test)]
+mod session_title_tests {
+    use super::Agent;
+
+    fn claude(json: &str) -> crate::events::Event {
+        Agent::Claude.parse_hook(json.as_bytes()).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_custom_session_title_is_read_clean_and_the_prompt_is_not() {
+        let event = claude(
+            r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","session_title":"  fix\u0007 the <\u202e>parser ","prompt":"SECRET"}"#,
+        );
+        assert_eq!(event.session_name.as_deref(), Some("fix the <>parser"));
+        assert!(!serde_json::to_string(&event).unwrap().contains("SECRET"));
+    }
+
+    #[test]
+    fn a_missing_blank_or_malformed_title_costs_only_the_name() {
+        for json in [
+            r#"{"hook_event_name":"UserPromptSubmit","session_id":"s"}"#,
+            r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","session_title":" \u0007 "}"#,
+            r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","session_title":42}"#,
+            r#"{"hook_event_name":"Stop","session_id":"s","session_title":null}"#,
+        ] {
+            let event = claude(json);
+            assert_eq!(event.session_id.as_deref(), Some("s"), "{json}");
+            assert_eq!(event.session_name, None, "{json}");
+        }
+    }
+}
