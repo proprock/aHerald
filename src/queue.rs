@@ -434,6 +434,7 @@ impl Queue {
             activity: false,
             folder: None,
             message: None,
+            session_name: None,
         };
         self.items.push(Entry {
             outputs: crate::focus::Outputs::default(),

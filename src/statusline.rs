@@ -147,20 +147,25 @@ impl Store {
     /// Records one report received at `now` (Unix seconds).
     pub fn record(&mut self, report: Report, now: i64) {
         // Reports can arrive directly over IPC as well as through `parse`.
-        if let Some(name) = report
-            .session_name
-            .as_deref()
-            .and_then(crate::session_source::clean)
-        {
-            self.names.retain(|(id, _)| *id != report.session_id);
-            if self.names.len() >= MAX_NAMES {
-                self.names.pop_front();
-            }
-            self.names.push_back((report.session_id, name));
+        if let Some(name) = report.session_name.as_deref() {
+            self.name_session(report.session_id, name);
         }
         if let Some(quota) = report.quota {
             self.quota = Some((quota, now));
         }
+    }
+
+    /// Remembers `name` for the session, cleaned; a statusLine report or a Claude hook's
+    /// `session_title` supplies it, and the latest wins. A name that cleans to nothing is ignored.
+    pub fn name_session(&mut self, session_id: String, name: &str) {
+        let Some(name) = crate::session_source::clean(name) else {
+            return;
+        };
+        self.names.retain(|(id, _)| *id != session_id);
+        if self.names.len() >= MAX_NAMES {
+            self.names.pop_front();
+        }
+        self.names.push_back((session_id, name));
     }
 
     /// Keeps the payload of the latest report; only that one, and only in memory.

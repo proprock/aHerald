@@ -25,6 +25,10 @@ pub enum Error {
     /// HTTP 429 from a non-Codex provider with its `Retry-After`, if any; the driver waits
     /// for it (at most 15 minutes) but never less than the refresh interval.
     RateLimited(&'static str, Option<Duration>),
+    /// The credential store refused the token or could not ask for it (for example the macOS
+    /// Keychain prompt was denied, or the Keychain is locked). Asking again by itself would
+    /// show the prompt again, so only a manual refresh retries (AH-362).
+    Credentials(&'static str),
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -37,7 +41,9 @@ impl std::fmt::Display for Error {
             Self::Remote(_) => "Codex usage unavailable (authentication or service error)",
             Self::UnexpectedRequest => "Unexpected Codex server request; connection closed",
             Self::Backoff => "Codex reconnect delayed",
-            Self::Service(message) | Self::RateLimited(message, _) => message,
+            Self::Service(message) | Self::RateLimited(message, _) | Self::Credentials(message) => {
+                message
+            }
         })
     }
 }

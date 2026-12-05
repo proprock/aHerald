@@ -674,6 +674,11 @@ impl<S: UsageSource> Driver<S> {
         // A rate-limited service is asked again no sooner than its `Retry-After` (capped)
         // and never sooner than the refresh interval.
         self.view.error = Some(error.to_string());
+        if matches!(error, Error::Credentials(_)) {
+            // Only a manual refresh asks the credential store again (AH-362).
+            self.next = Duration::MAX;
+            return;
+        }
         if self.source.manages_retry() {
             // The source gates HTTP independently, so keep looking for local reports.
             self.next = now.saturating_add(self.view.interval.min(Duration::from_secs(10)));

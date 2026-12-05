@@ -331,7 +331,8 @@ display_usage = "remain"
 [claude.usage]
 # Opt-in Claude Code 5h/7d quota (default false). When polling the API, aHerald reads Claude
 # Code's OAuth access token from ~/.claude/.credentials.json (or CLAUDE_CONFIG_DIR), or from
-# Keychain on macOS. It sends the token only to https://api.anthropic.com/api/oauth/usage.
+# Keychain on macOS through /usr/bin/security. It sends the token only to
+# https://api.anthropic.com/api/oauth/usage.
 # The token is never logged, stored or refreshed.
 # The endpoint is undocumented and may change; failures leave notifications working.
 enabled = false

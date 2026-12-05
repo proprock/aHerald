@@ -1,12 +1,12 @@
-//! Reads one generic-password item of the login Keychain through the Security framework.
+//! Reads one generic-password item of the login Keychain through Apple's `security` tool.
 //!
-//! Only `claude_usage` uses it, for the Claude Code OAuth credentials (AH-066): the bytes go
-//! straight into a zeroed buffer, nothing is logged, and the system's own access prompt is
-//! never bypassed.
+//! Only `claude_usage` uses it, for the Claude Code OAuth credentials (AH-066). Claude Code
+//! writes that item with `/usr/bin/security`, so the item's access list already trusts the tool
+//! and the read shows no prompt (AH-363); aHerald itself, signed ad hoc, would be asked at every
+//! update of the item. If the access list does not trust the tool, macOS still shows its own
+//! prompt: nothing is bypassed. The bytes go straight into a zeroed buffer and nothing is logged.
 use crate::https::Wiped;
-use objc2::{rc::Retained, runtime::AnyObject};
-use objc2_foundation::{NSData, NSDictionary, NSNumber, NSString};
-use std::ffi::c_void;
+use std::time::Duration;
 
 /// Why the item could not be read. Carries no item data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,69 +15,52 @@ pub enum Failure {
     NotFound,
     /// The user (or the Keychain's access list) refused access.
     Denied,
-    /// No Keychain is available or it is locked and cannot be asked to unlock.
+    /// No Keychain is available, it is locked and cannot be asked to unlock, the tool cannot be
+    /// run, or nobody answered its prompt in time.
     Unavailable,
-    /// Any other `OSStatus`.
+    /// Any other exit status of the tool.
     Other(i32),
 }
 
-/// Maps a Security framework `OSStatus` to a failure.
-pub fn classify(status: i32) -> Failure {
-    match status {
-        // errSecItemNotFound
-        -25300 => Failure::NotFound,
-        // errSecAuthFailed, errSecUserCanceled
-        -25293 | -128 => Failure::Denied,
-        // errSecInteractionNotAllowed, errSecNotAvailable
-        -25308 | -25291 => Failure::Unavailable,
+const TOOL: &str = "/usr/bin/security";
+/// A Keychain prompt waits for the user; past this the read is given up.
+const LIMIT: Duration = Duration::from_secs(120);
+/// Far more than Claude Code's credentials JSON.
+const MAX_ITEM: usize = 64 * 1024;
+
+/// Maps an exit status of `security`, the low byte of the Security framework's `OSStatus`.
+pub fn classify_exit(code: i32) -> Failure {
+    match code {
+        // errSecItemNotFound (-25300)
+        44 => Failure::NotFound,
+        // errSecAuthFailed (-25293), errSecUserCanceled (-128)
+        51 | 128 => Failure::Denied,
+        // errSecInteractionNotAllowed (-25308), errSecNotAvailable (-25291)
+        36 | 53 => Failure::Unavailable,
         other => Failure::Other(other),
     }
 }
 
-#[link(name = "Security", kind = "framework")]
-unsafe extern "C" {
-    static kSecClass: *const c_void;
-    static kSecClassGenericPassword: *const c_void;
-    static kSecAttrService: *const c_void;
-    static kSecReturnData: *const c_void;
-    static kSecMatchLimit: *const c_void;
-    static kSecMatchLimitOne: *const c_void;
-    fn SecItemCopyMatching(query: *const c_void, result: *mut *const c_void) -> i32;
-}
-
 /// The password data of the generic-password item whose service is `service`.
 pub fn read(service: &str) -> Result<Wiped<Vec<u8>>, Failure> {
-    let service = NSString::from_str(service);
-    let yes = NSNumber::new_bool(true);
-    // SAFETY: the `kSec*` constants are immutable CoreFoundation objects that are toll-free
-    // bridged to the Foundation classes used here; the query dictionary and everything in it
-    // outlive the call. On success the result is a CFData that this call owns (a "Copy" API),
-    // which `Retained` releases.
-    let data = unsafe {
-        let key = |p: *const c_void| &*(p as *const NSString);
-        let value = |p: *const c_void| &*(p as *const AnyObject);
-        let query: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::from_slices(
-            &[
-                key(kSecClass),
-                key(kSecAttrService),
-                key(kSecReturnData),
-                key(kSecMatchLimit),
-            ],
-            &[
-                value(kSecClassGenericPassword),
-                &*service as &AnyObject,
-                &*yes as &AnyObject,
-                value(kSecMatchLimitOne),
-            ],
-        );
-        let mut result: *const c_void = std::ptr::null();
-        let status = SecItemCopyMatching(Retained::as_ptr(&query).cast(), &mut result);
-        if status != 0 {
-            return Err(classify(status));
+    read_with(TOOL, &["find-generic-password", "-s", service, "-w"], LIMIT)
+}
+
+/// Runs `program` as the Keychain tool: its output, without the newline it ends with, is the item.
+fn read_with(program: &str, args: &[&str], limit: Duration) -> Result<Wiped<Vec<u8>>, Failure> {
+    let done =
+        crate::mac::process::run(program, args, limit, MAX_ITEM).ok_or(Failure::Unavailable)?;
+    match done.code {
+        Some(0) => {
+            let mut item = done.stdout;
+            if item.0.last() == Some(&b'\n') {
+                item.0.pop();
+            }
+            Ok(item)
         }
-        Retained::from_raw(result as *mut NSData).ok_or(Failure::Other(0))?
-    };
-    Ok(Wiped(data.to_vec()))
+        Some(code) => Err(classify_exit(code)),
+        None => Err(Failure::Unavailable),
+    }
 }
 
 #[cfg(test)]
@@ -85,13 +68,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn statuses_map_to_failures_without_item_data() {
-        assert_eq!(classify(-25300), Failure::NotFound);
-        assert_eq!(classify(-25293), Failure::Denied);
-        assert_eq!(classify(-128), Failure::Denied);
-        assert_eq!(classify(-25308), Failure::Unavailable);
-        assert_eq!(classify(-25291), Failure::Unavailable);
-        assert_eq!(classify(-25295), Failure::Other(-25295));
+    fn exit_statuses_of_the_security_tool_map_to_failures() {
+        // `security` exits with the low byte of the Security framework's `OSStatus`.
+        assert_eq!(classify_exit(44), Failure::NotFound);
+        assert_eq!(classify_exit(51), Failure::Denied);
+        assert_eq!(classify_exit(128), Failure::Denied);
+        assert_eq!(classify_exit(36), Failure::Unavailable);
+        assert_eq!(classify_exit(53), Failure::Unavailable);
+        assert_eq!(classify_exit(1), Failure::Other(1));
+    }
+
+    #[test]
+    fn the_tool_prints_the_item_whose_last_newline_is_dropped() {
+        let limit = std::time::Duration::from_secs(5);
+        let script = r#"printf '{"k":"v"}\n'"#;
+        let item = read_with("/bin/sh", &["-c", script], limit).unwrap();
+        assert_eq!(item.0, b"{\"k\":\"v\"}");
+        assert_eq!(
+            read_with("/bin/sh", &["-c", "exit 51"], limit).err(),
+            Some(Failure::Denied)
+        );
+        assert_eq!(
+            read_with("/nonexistent/security", &[], limit).err(),
+            Some(Failure::Unavailable)
+        );
+        // A prompt nobody answers in time ends the read; it is not retried by itself.
+        assert_eq!(
+            read_with("/bin/sleep", &["30"], std::time::Duration::from_millis(100)).err(),
+            Some(Failure::Unavailable)
+        );
     }
 
     #[test]

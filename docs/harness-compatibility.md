@@ -133,6 +133,19 @@ capture.
 
 What aHerald does with these events is in [the Claude hook guide](claude-hooks.md#when-a-wait-card-leaves).
 
+## Claude Code 2.1.332 (AH-364)
+
+Read from the hook reference (`https://code.claude.com/docs/en/hooks.md`) on 2026-12-05, Claude
+Code 2.1.332 installed:
+
+- `SessionStart` and `UserPromptSubmit` carry `session_title`, "the session's custom title,
+  present when one is set" (`--name`, `/rename`, a hook's `sessionTitle` output or the Agent SDK's
+  `renameSession()`). A generated title is not sent. aHerald reads it from `UserPromptSubmit`.
+- The reference says hooks fire the same way in the terminal, IDE extensions, the Desktop app and
+  cloud sessions. That Desktop's sidebar rename sets `session_title` is to be checked by hand
+  (see `TODO.md`, AH-364).
+- No hook event reports a rename, and no hook carries quota numbers: those stay in `statusLine`.
+
 ## Repeating the probes
 
 ```sh

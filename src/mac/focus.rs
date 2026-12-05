@@ -12,11 +12,7 @@ use crate::{
     focus::{Evidence, Session},
 };
 use objc2_app_kit::NSRunningApplication;
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
 const QUERY_LIMIT: Duration = Duration::from_millis(1500);
 
@@ -51,33 +47,14 @@ pub fn parse_tty(output: &str) -> Option<String> {
 /// Runs `program` and returns its standard output when it exits successfully within `limit`;
 /// a slower program is killed.
 pub fn run_bounded(program: &str, args: &[&str], limit: Duration) -> Option<String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).ok().map(|_| text)
-    });
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    };
-    let text = reader.join().ok().flatten();
-    status.filter(|status| status.success()).and(text)
+    let done = crate::mac::process::run(program, args, limit, OUTPUT_LIMIT)?;
+    (done.code == Some(0))
+        .then(|| String::from_utf8(done.stdout.0.clone()).ok())
+        .flatten()
 }
+
+/// More than any script here prints.
+const OUTPUT_LIMIT: usize = 64 * 1024;
 
 fn selected_tty(bundle: &str) -> Option<String> {
     let script = selected_tty_script(bundle)?;
@@ -130,6 +107,7 @@ pub fn observe(event: &Event, config: &Config) -> Evidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn the_session_matches_only_on_equal_known_devices() {

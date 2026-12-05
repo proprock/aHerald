@@ -206,6 +206,11 @@ pub struct Event {
     /// Notice text for `Source::App`, or the measured context/idle warning label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The session's custom title from Claude's hook (`session_title`, set with `--name`,
+    /// `/rename` or a rename in Claude Desktop), cleaned for display. Untrusted: the resident
+    /// cleans it again before keeping it. An older resident ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_name: Option<String>,
 }
 /// The step of a tool call that tool activity reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +272,7 @@ impl Event {
             activity: false,
             folder: None,
             message: None,
+            session_name: None,
         })
     }
 
@@ -293,6 +299,7 @@ impl Event {
             activity: false,
             folder: None,
             message: Some(line.chars().take(MAX_NOTICE_CHARS).collect()),
+            session_name: None,
         }
     }
 
@@ -417,6 +424,7 @@ pub fn external_event(
         activity,
         folder,
         message: None,
+        session_name: None,
     }
 }
 pub fn parse_hook(bytes: &[u8]) -> Result<Option<Event>, String> {
@@ -461,6 +469,7 @@ pub fn parse_hook(bytes: &[u8]) -> Result<Option<Event>, String> {
         activity,
         folder: hook_folder(hook.cwd),
         message: None,
+        session_name: None,
     };
     event.validate()?;
     Ok(Some(event))

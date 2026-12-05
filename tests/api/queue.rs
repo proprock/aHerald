@@ -294,6 +294,7 @@ fn claude(kind: Kind, session: &str) -> Event {
         activity: false,
         folder: None,
         message: None,
+        session_name: None,
     }
 }
 fn codex_wait(session: &str) -> Event {

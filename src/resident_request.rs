@@ -361,6 +361,24 @@ fn codex_progress(
 }
 
 /// Activity settles idle reminders and an external harness's waits; it is never a card.
+/// Keeps the custom title a Claude hook reported (AH-364): Claude Desktop runs no statusLine,
+/// so this is how its sessions get names. Cards and the HUD read it like a statusLine name.
+fn remember_claude_title(event: &crate::events::Event) {
+    let (Some(name), Some(id)) = (&event.session_name, &event.session_id) else {
+        return;
+    };
+    if event.source != Source::ClaudeHook {
+        return;
+    }
+    let name = crate::statusline::with_store(|store| {
+        store.name_session(id.clone(), name);
+        store.name(id).map(str::to_owned)
+    });
+    if let Some(name) = name {
+        crate::hud_service::session_name("claude", id, &name);
+    }
+}
+
 fn observe_activity(
     event: &crate::events::Event,
     state: &mut impl Controls,
@@ -615,6 +633,7 @@ fn respond_with_focus(
             if event.validate().is_err() {
                 return invalid();
             }
+            remember_claude_title(&event);
             if event.activity {
                 observe_activity(&event, state, settings, now);
                 return (
@@ -1509,6 +1528,41 @@ mod tests {
         // Whatever a usage source last said is returned as it was kept.
         crate::usage_service::keep_raw(crate::agent::Agent::Claude, "HTTP 200", b"{}");
         assert!(ask(RawSource::ClaudeUsage, &off).0);
+    }
+
+    #[test]
+    fn a_claude_hook_title_names_the_session_for_later_cards() {
+        let mut state = state(8);
+        let mut event = crate::agent::Agent::Claude
+            .parse_hook(
+                br#"{"hook_event_name":"UserPromptSubmit","session_id":"respond-title-test"}"#,
+            )
+            .unwrap()
+            .unwrap();
+        event.session_name = Some("Renamed\u{7} by hand".into());
+        let (response, _) = respond(Request::Event { event }, &mut state, &Config::default(), 0);
+        assert!(matches!(response, Response::Accepted));
+        assert_eq!(
+            crate::session_source::claude_name("respond-title-test").as_deref(),
+            Some("Renamed by hand")
+        );
+        // A Codex event cannot name a Claude session.
+        let mut codex = crate::events::parse_hook(
+            br#"{"hook_event_name":"Stop","session_id":"respond-title-codex"}"#,
+        )
+        .unwrap()
+        .unwrap();
+        codex.session_name = Some("Codex".into());
+        respond(
+            Request::Event { event: codex },
+            &mut state,
+            &Config::default(),
+            0,
+        );
+        assert_eq!(
+            crate::session_source::claude_name("respond-title-codex"),
+            None
+        );
     }
 
     #[test]
