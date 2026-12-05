@@ -6,6 +6,7 @@ pub mod geometry;
 pub mod image;
 pub mod input;
 pub mod panel;
+pub mod process;
 pub mod resident;
 pub mod setup_window;
 pub mod surface;
