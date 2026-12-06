@@ -1013,11 +1013,12 @@ AH-327, AH-328 and AH-329 when convenient.
 
 - [ ] **AH-361 — `--hud-show about --view N` opens About's debug screens.**
   Asked by the owner on 2026-12-05, so the HUD's debug screens (aHerald-hud HUD-046) can be shot over
-  USB: `view` on `about` names the screens its OK steps through (0 About, 1 SYSTEM, 2 LINK, 3
-  PROBLEMS, 4 and up PROBLEMS' later screens); `docs/hud-protocol.md` says so. No field, record or
+  USB: `view` on `about` names the screens its OK steps through (0 About, 1 SYSTEM, 2 LOG, 3 and up
+  LOG's later screens, since aHerald-hud HUD-052 merged LINK into SYSTEM and renamed PROBLEMS on
+  2026-12-06; before it 1 SYSTEM, 2 LINK, 3 PROBLEMS); `docs/hud-protocol.md` says so. No field, record or
   code changes here: aHerald passes `view` through as it is (up to `MAX_VIEW`, 15). The firmware side is aHerald-hud
   HUD-051. Acceptance: the doc line; with that firmware, `aherald --hud-show about --view 2
-  --hud-screenshot link.png` shows LINK and the answer says view 2.
+  --hud-screenshot log.png` shows LOG (LINK before HUD-052) and the answer says view 2.
 
 - [ ] **AH-360 — A session sent to the background stays on the HUD twice.**
   Seen on 2026-12-04 (Linux, Claude Code 2.1.336, aHerald 0.21.0+91c55b0, Sticky on USB): the owner
