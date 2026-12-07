@@ -152,7 +152,7 @@ buttons last chose.
 | --- | --- |
 | `id` | 1 to 4294967295, picked by the host and copied into the answer. |
 | `page` | `home`, `dashboard`, `agent`, `quota`, `sessions`, `clock`, `weather`, `settings` or `about` (firmware from HUD-023; an older one ignores it). It is shown as if chosen with the buttons; it also acknowledges a wait that covers the screen. |
-| `view` | The page's view, 0 for the first; one past the page's last view shows the last. Without `page`, the page shown now. |
+| `view` | The page's view, 0 for the first; one past the page's last view shows the last. Without `page`, the page shown now. On `about` (firmware from HUD-051) the views are the screens its OK steps through: 0 About, 1 `SYSTEM` (with the battery and the link, firmware from HUD-052), 2 `LOG`, and from 3 the later screens of `LOG` (3 the second), counted round as its DOWN does; like the other views they are not kept. Firmware with HUD-051 but before HUD-052 had 1 `SYSTEM`, 2 `LINK`, 3 `PROBLEMS`, and its later screens from 4. |
 | `orientation` | `landscape` or `portrait` holds that layout, whichever way the device stands, until `auto` hands it back to the accelerometer or the device restarts. |
 
   An unknown `page` or `orientation`, a `view` that is not a whole number from 0, and unknown fields
