@@ -25,6 +25,10 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 - A denied Keychain prompt or a Keychain locked after sleep is no longer asked again every few
   seconds, which showed several prompts in a row; refresh the usage card to ask again (AH-362).
 
+### Security
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (a stack overflow on deeply
+  nested untrusted JSON, such as a hook payload).
+
 ## [0.27.3] - 2026-12-04
 
 The HUD features need aHerald-hud 0.20.1 on the device; with older firmware they are refused with a
