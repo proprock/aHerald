@@ -1103,3 +1103,15 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   enough that Claude Code refreshes its login (the Keychain item's token outlives about 8 hours),
   wake it, run the Claude Code CLI once, and see no Keychain prompt while the usage card shows the
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
+
+- [ ] **AH-366 — The Homebrew cask job outlives its time limit.** No dependencies.
+  In the 0.28.5 release (2026-12-07) `update_tap` in `.github/workflows/release.yml` was cancelled
+  at its 15-minute `timeout-minutes` while `gh pr checks --watch --fail-fast` waited on the tap's
+  pull request. The tap's `ci.yml` runs on both `push` and `pull_request`, each on `macos-latest`:
+  the pull-request run passed after 11 minutes, the push run on the `aherald-v0.28.5` branch waited
+  for a macOS runner until GitHub cancelled it. The cask pull request (`proprock/homebrew-tap#14`)
+  was merged by hand after checking its checksum against the release. Fix in two places: limit the
+  tap's `push` trigger to `main` (a change in `proprock/homebrew-tap`), and make `update_tap` wait
+  for the pull-request check only, with a time limit that allows for a queued macOS runner.
+  Acceptance: the next release merges its cask without a hand step, or a failed check stops the
+  job with an error naming the check; actionlint and zizmor pass.
