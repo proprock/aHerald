@@ -3,6 +3,25 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-361 — `--hud-show about --view N` opens About's debug screens.**
+  The protocol line in `docs/hud-protocol.md` (`view` on `about`) landed in PR #222 and was updated
+  there for HUD-052's numbering (0 About, 1 SYSTEM, 2 LOG, 3 and up LOG's later screens); aHerald passes
+  `view` through unchanged. Checked by hand on hardware in the firmware repository (aHerald-hud
+  `DONE.md`, HUD-051 and HUD-052): 2026-12-05 on USB with aHerald 0.27.3, `--hud-show about --view 1`
+  to `4` with `--hud-screenshot` showed the expected screens and each answer named its view; 2026-12-06
+  on USB, views 1 and 2 in both orientations showed SYSTEM and LOG. Closed 2026-12-07 by the owner.
+
+- [x] **AH-299 — `src/linux/audio.rs` does not compile on aarch64 Linux — won't fix.**
+  Closed 2026-12-07 by the owner: arm64 Linux is not supported, so the `c_char` mismatch in the
+  PulseAudio binding stays. README "Limits" now says Linux builds are x86_64 only; the guest sender
+  `aherald-ping` keeps its aarch64 build (it does not use `src/linux/audio.rs`).
+
+- [x] **AH-218 — Sign the release artifacts — won't do.**
+  Closed 2026-12-07 by the owner. Build provenance stays attested for every asset
+  (`gh attestation verify`); Windows Authenticode and macOS Developer ID signing and notarization are
+  not planned. The documented limits stay as they are: the macOS app is ad-hoc signed and not
+  notarized (README "Limits", `docs/portable-macos.md`), Windows builds are unsigned.
+
 - [x] **AH-364 — Name Claude sessions from the hooks' `session_title`.**
   Asked by the owner on 2026-12-05: Claude Desktop runs no statusLine, so its cards had no name. The
   Claude hook parser reads `session_title` (documented on `SessionStart` and `UserPromptSubmit`, hook

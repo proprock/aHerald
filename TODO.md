@@ -87,7 +87,7 @@ covers automated checks only. New direct dependencies follow the rule in AGENTS.
   double-click; Codex and Claude Code hook delivery and dismissal with the installed app; the whole
   path as a normal user without developer tools; an older running resident with a newer client.
   Decide whether the setup window needs Remove and Repair buttons (today removal clears both choices
-  and repair applies again). Not signed or notarized (AH-218).
+  and repair applies again). Not signed or notarized (AH-218 closed as won't do).
   Acceptance: results recorded with the macOS, harness and aHerald versions.
 
 - [ ] **AH-273 — Ubuntu package acceptance on a clean desktop (left from AH-103).**
@@ -369,19 +369,6 @@ the machine. Record the OS version, the aHerald version and what was seen.
   program (`notify-send`, `mail` or `ssh`) delivers a turn-end message (AH-220).
   Acceptance: results recorded with the distribution, desktop and aHerald version.
 
-## Milestone 10 — Release trust (deferred)
-
-- [ ] **AH-218 — Sign the release artifacts.** Build provenance is already attested for every
-  archive, installer, disk image and package (`gh attestation verify`), and it costs nothing. What
-  is left needs a certificate or an account, so it waits for a decision on cost:
-  - Windows Authenticode for `aherald.exe` and the setup EXE, which removes the SmartScreen warning
-    (options: SignPath Foundation for open-source projects, Azure Artifact Signing, or a paid
-    code-signing certificate).
-  - macOS Developer ID signing and notarization (Apple Developer Program), which removes the
-    Gatekeeper "Open Anyway" step in the README.
-  - Acceptance: the release workflow signs with a secret held in the `release` environment, and a
-    clean Windows 11 and macOS 15 machine starts the downloaded file without a warning.
-
 ## Milestone 11 — Notifications from sandboxes and virtual machines
 
 Agreed design (2026-11-05, plan in the planning session; evidence labels there): an agent that
@@ -599,12 +586,6 @@ P2 tasks run in the listed order; AH-266 goes last.
   the distribution and session type in `DONE.md`.
 
 ## Milestone 14 — One `proprock` plugin catalog (2026-11-09)
-
-- [ ] **AH-299 — `src/linux/audio.rs` does not compile on aarch64 Linux (found while checking AH-297).**
-  `pa_simple_new` is called with `c"...".as_ptr()` (`*const u8` on aarch64, where `c_char` is unsigned) but
-  the binding expects `*const i8`, so `cargo build` fails with E0308 on an arm64 Linux container
-  (x86_64 CI never sees it). Use `std::ffi::c_char` in the binding. Linux builds are x86_64 only today;
-  decide whether arm64 Linux is in scope before fixing.
 
 - [ ] **AH-298 — Status line and dependencies in the Windows installer (left from AH-297).**
   The Windows installer (`installer/windows.iss`) has no status line task and does not tick the hooks a
@@ -1010,15 +991,6 @@ AH-327, AH-328 and AH-329 when convenient.
      agent is answered.
   8. AH-356: provision two networks, list them, forget one (with aHerald-hud HUD-034's checks).
   9. AH-358: at the next 5-hour reset the tray and the HUD keep showing the 5-hour quota.
-
-- [ ] **AH-361 — `--hud-show about --view N` opens About's debug screens.**
-  Asked by the owner on 2026-12-05, so the HUD's debug screens (aHerald-hud HUD-046) can be shot over
-  USB: `view` on `about` names the screens its OK steps through (0 About, 1 SYSTEM, 2 LOG, 3 and up
-  LOG's later screens, since aHerald-hud HUD-052 merged LINK into SYSTEM and renamed PROBLEMS on
-  2026-12-06; before it 1 SYSTEM, 2 LINK, 3 PROBLEMS); `docs/hud-protocol.md` says so. No field, record or
-  code changes here: aHerald passes `view` through as it is (up to `MAX_VIEW`, 15). The firmware side is aHerald-hud
-  HUD-051. Acceptance: the doc line; with that firmware, `aherald --hud-show about --view 2
-  --hud-screenshot log.png` shows LOG (LINK before HUD-052) and the answer says view 2.
 
 - [ ] **AH-360 — A session sent to the background stays on the HUD twice.**
   Seen on 2026-12-04 (Linux, Claude Code 2.1.336, aHerald 0.21.0+91c55b0, Sticky on USB): the owner
