@@ -52,7 +52,7 @@ and keeps a queue so nothing is lost while you are away.
   on Windows, on macOS when you opt in, and on Linux X11 for one-session terminals, cards are
   suppressed while that session is focused (see [limits](#limits)).
 - **Native everywhere:** Win32 on Windows 10/11 x64, AppKit on Apple Silicon macOS, and an X11/XWayland
-  overlay with a StatusNotifierItem tray on Linux. Identical behaviour on all three.
+  overlay with a StatusNotifierItem tray on x86_64 Linux. Identical behaviour on all three.
 - **Private by design:** no network listener unless you turn on `[remote]`, IPC limited to your user, payloads treated as untrusted
   and never logged, no tokens read except the two opt-in usage features. Everything aHerald reads or
   sends, and how to turn it off: [privacy](docs/privacy.md). See [limits](#-limits).
@@ -195,6 +195,8 @@ Coverage and what was verified live per version: [harness compatibility](docs/ha
   sessions are not observed.
 - Native Wayland is not available (XWayland is used). On GNOME the tray needs an AppIndicator extension.
 - macOS builds are ad-hoc signed, not notarized; Apple Silicon only.
+- Linux builds are x86_64 only; arm64 Linux is not supported (the guest sender `aherald-ping` is the
+  exception).
 - Mixed-DPI and multi-monitor setups have limited manual verification.
 
 ## Development
