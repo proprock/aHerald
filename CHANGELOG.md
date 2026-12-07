@@ -11,6 +11,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.28.5] - 2026-12-07
+
 ### Added
 - Claude sessions get their names from the hooks too: a session named with `--name`, `/rename` or a
   rename in Claude Desktop is named on its cards from its next prompt, so Claude Desktop sessions,
@@ -22,6 +24,10 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   login (AH-363).
 - A denied Keychain prompt or a Keychain locked after sleep is no longer asked again every few
   seconds, which showed several prompts in a row; refresh the usage card to ask again (AH-362).
+
+### Security
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (a stack overflow on deeply
+  nested untrusted JSON, such as a hook payload).
 
 ## [0.27.3] - 2026-12-04
 
@@ -685,7 +691,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.27.3...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.28.5...HEAD
+[0.28.5]: https://github.com/proprock/aHerald/compare/v0.27.3...v0.28.5
 [0.27.3]: https://github.com/proprock/aHerald/compare/v0.21.0...v0.27.3
 [0.21.0]: https://github.com/proprock/aHerald/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/proprock/aHerald/compare/v0.18.0...v0.20.0
