@@ -11,11 +11,14 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.30.5] - 2026-12-08
+
 ### Added
 - `aherald --hud-diag PATH` asks the HUD device on the serial cable for its diagnostics: system,
   battery, link, its log of problems and a power log of five-minute rows over the last day, written
   as one JSON file; `aherald --hud-log PATH [--since N]` reads its debug log of events page by page
-  as JSON Lines. Needs aHerald-hud firmware with HUD-059 (AH-367).
+  as JSON Lines. Needs aHerald-hud firmware with HUD-059 (AH-367). Known limitation: the first
+  request after the device starts may time out; asking again answers (aHerald-hud HUD-061).
 
 ### Changed
 
@@ -703,7 +706,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.28.5...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.30.5...HEAD
+[0.30.5]: https://github.com/proprock/aHerald/compare/v0.28.5...v0.30.5
 [0.28.5]: https://github.com/proprock/aHerald/compare/v0.27.3...v0.28.5
 [0.27.3]: https://github.com/proprock/aHerald/compare/v0.21.0...v0.27.3
 [0.21.0]: https://github.com/proprock/aHerald/compare/v0.20.0...v0.21.0
