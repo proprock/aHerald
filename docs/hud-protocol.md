@@ -69,15 +69,16 @@ most 32 sessions and forgets the one with the oldest `since` first.
 - Device to host: `AHUD1 <crc32> {"hello":{"fw":"0.1.0","proto":[1],"w":800,"h":480}}` at boot, and
   again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
   list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
-  screenshot (AH-347), `"show"` for showing a page (AH-348), `"networks"` for several saved Wi-Fi networks (AH-356). A
-  hello without `caps` takes none.
+  screenshot (AH-347), `"show"` for showing a page (AH-348), `"networks"` for several saved Wi-Fi networks (AH-356),
+  `"diag"` for diagnostics (AH-367). A hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
   - `AHUD1 <crc32> {"shot":<id>}` when the user runs `aherald --hud-screenshot` (see Screenshot).
   - `AHUD1 <crc32> {"show":{…}}` when the user runs `aherald --hud-show` (see Show a page).
-- Nothing else exists. The host ignores anything it receives except `hello`, `shot` and `shown`
-  replies to its own requests, and `provisioned` while `--hud-provision` waits for it (see
+  - `AHUD1 <crc32> {"diag":{"id":<id>}}` when the user runs `aherald --hud-diag` (see Diagnostics).
+- Nothing else exists. The host ignores anything it receives except `hello`, and `shot`, `shown`
+  and `diag` replies to its own requests, and `provisioned` while `--hud-provision` waits for it (see
   Provisioning).
 
 ## Screenshot (USB only)
@@ -171,6 +172,59 @@ buttons last chose.
 
 Fixtures: [`tests/fixtures/hud/show/`](../tests/fixtures/hud/show/) holds a request
 (`request.txt`) and an answer (`shown.txt`).
+
+## Diagnostics (USB only)
+
+`aherald --hud-diag PATH` asks the device on the cable for its diagnostics and writes them to PATH
+as one JSON document (`-` for standard output; AH-367, aHerald-hud HUD-059). It is for measuring the
+device (its power draw on battery over a night, what woke it, what failed), not for the user's
+data. Like the screenshot it exists only on the serial link and needs `"diag"` in the hello's
+`caps`; aHerald refuses at once when the last hello had none.
+
+- Host to device: `{"diag":{"id":5}}`, `id` from 1 to 4294967295, picked by the host.
+- Device to host: the answer in one or more parts, each one frame of at most 4096 bytes:
+
+  ```json
+  {"diag":{"id":5,"part":0,"of":3,"system":{…},"battery":{…},"link":{…},"power_fields":[…]}}
+  {"diag":{"id":5,"part":1,"of":3,"problems_total":1,"problems":[[1765170000,"poll open: ESP_ERR_HTTP_CONNECT"]]}}
+  {"diag":{"id":5,"part":2,"of":3,"power":[[1765170300,300,9,-82,6120,3990,99,95,4,12,0,6,5,0,0,-74]]}}
+  ```
+
+  `part` counts from 0 to `of` − 1; `of` is at most 32 and the same in every part. The host puts the
+  parts together in `part` order into one object: a section that is an array in several parts is
+  joined, any other section comes in one part only. Parts of another `id`, and a part already
+  taken, are ignored; parts that disagree (another `of`, a section repeated that is not an array)
+  fail the request as damaged.
+- What a part may hold, checked by the host: section names are lowercase words of at most 24
+  characters (letters, digits, `_`); `system`, `battery` and `link` are objects, other sections
+  arrays or single values; values are numbers, `true`/`false`, `null`, printable ASCII text of at
+  most 64 characters, and arrays and objects of them at most three levels deep with at most 400
+  items each. A part outside these limits is dropped. The host reads no field inside a section: what
+  the device reports is its own, listed below for the firmware of HUD-059.
+- The firmware's sections (HUD-059):
+  - `system`: `fw`, `reset` (why it last started: `power_on`, `software`, `panic`, `watchdog`,
+    `deep_sleep`, `brownout`, `other`), `uptime_s`, `heap_k`, `heap_min_k`, `psram_k`,
+    `refreshes_full`, `refreshes_partial` (since boot).
+  - `battery`: `percent`, `mv`, `ma` (the fuel gauge's average current, negative while it
+    discharges), `external` (on the cable), `charging` (eco charge lets it charge), `run` (the last
+    run on battery, as About shows it).
+  - `link`: `link` (`usb`, `wifi` or `none`), `token` (whether one is set, never its value), `rssi`
+    (dBm while joined, else `null`), `poll_age_s` (since the last poll aHerald answered, else `null`).
+  - `problems`: `[time, text]` for each problem kept, oldest first; `time` is Unix seconds, 0 while
+    the clock was unknown, and `text` a stage and an error's name, never a password, a token, a URL
+    or snapshot content. `problems_total` counts all since the log was cleared.
+  - `power_fields` names the columns of `power`; `power` holds one row of whole numbers for each
+    period of about 5 minutes, oldest first, kept through deep sleep and restarts other than a power
+    loss: `t` (Unix seconds at its end, 0 unknown), `up` (seconds since that boot), `flags` (1 on the
+    cable, 2 charging allowed, 4 Wi-Fi joined, 8 the first row after a start, 16 the last before
+    deep sleep), `ma` and `mah` (average current and remaining capacity from the gauge), `mv`, `pct`,
+    `still` (% of the period lying still), `held` (% with the CPU held awake for a refresh or a
+    beep), `wakes` (times the display loop woke), `full` and `partial` (refreshes), `polls` and
+    `failed` (answered and failed polls), `touch` (touch interrupts), `rssi` (dBm, 0 not joined).
+- The host keeps one request in flight and waits 15 s for all parts.
+
+Fixtures: [`tests/fixtures/hud/diag/`](../tests/fixtures/hud/diag/) holds a request
+(`request.txt`) and a three-part answer (`reply.txt`).
 
 ## Wi-Fi (HTTP on the `[remote]` listener)
 

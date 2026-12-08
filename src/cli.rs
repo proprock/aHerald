@@ -155,6 +155,9 @@ pub fn help() -> &'static str {
         "                                  Make the HUD device on the serial cable show PAGE (or current),\n",
         "                                  in view N, held in one orientation or turning with the device;\n",
         "                                  with --hud-screenshot, take the screenshot once it shows.\n",
+        "  --hud-diag PATH                 Ask the HUD device on the serial cable, through the running\n",
+        "                                  resident, for its diagnostics (system, battery, link, problems\n",
+        "                                  and its power log) and write them to PATH as JSON (- for stdout).\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -362,6 +365,13 @@ impl Cli {
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
                 }
+                "--hud-diag" => {
+                    if cli.operation.replace(Operation::HudDiag).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-diag requires a file path or -")?;
+                    cli.diag = Some(PathBuf::from(path));
+                }
                 "--hud-forget-wifi" => {
                     if cli.operation.replace(Operation::HudForgetWifi).is_some() {
                         return Err("conflicting explicit operations".into());
@@ -507,6 +517,7 @@ impl Cli {
                     | Operation::HudForgetWifi
                     | Operation::HudScreenshot
                     | Operation::HudShow
+                    | Operation::HudDiag
             )
         ) && cli.mode.is_some()
         {
@@ -727,6 +738,7 @@ mod tests {
         ("--hud-forget-wifi", &["--hud-forget-wifi", "Home"]),
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         ("--hud-show", &["--hud-show", "weather"]),
+        ("--hud-diag", &["--hud-diag", "diag.json"]),
         ("--view", &["--hud-show", "clock", "--view", "1"]),
         (
             "--orientation",

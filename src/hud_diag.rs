@@ -12,14 +12,16 @@ pub const ANSWER_WAIT: Duration = Duration::from_secs(15);
 pub const POLL: Duration = Duration::from_millis(150);
 /// The most parts one answer may have.
 pub const MAX_PARTS: u32 = 32;
+/// The sections that are objects; the others are arrays or single values.
+pub const OBJECTS: [&str; 3] = ["system", "battery", "link"];
 /// The longest text value the device may send.
 pub const MAX_TEXT: usize = 64;
 /// The most items in one array of a part.
 pub const MAX_ITEMS: usize = 400;
 
 /// The host's request frame.
-pub fn request_frame(_id: u32) -> String {
-    String::new()
+pub fn request_frame(id: u32) -> String {
+    frame(&format!("{{\"diag\":{{\"id\":{id}}}}}"))
 }
 
 /// One part of the device's answer.
@@ -33,8 +35,54 @@ pub struct Part {
 }
 
 /// The part in a device's `diag` record, or `None` when it is not a valid one.
-pub fn parse_part(_value: &Value) -> Option<Part> {
-    None
+pub fn parse_part(value: &Value) -> Option<Part> {
+    let object = value.as_object()?;
+    let number = |key: &str| u32::try_from(object.get(key)?.as_u64()?).ok();
+    let id = number("id").filter(|id| *id > 0)?;
+    let of = number("of").filter(|of| (1..=MAX_PARTS).contains(of))?;
+    let part = number("part").filter(|part| *part < of)?;
+    let mut body = Map::new();
+    for (key, section) in object {
+        if matches!(key.as_str(), "id" | "part" | "of") {
+            continue;
+        }
+        // The protocol's named sections are objects; any other is a value or an array.
+        let object_wanted = OBJECTS.contains(&key.as_str());
+        if !plain_key(key) || object_wanted != section.is_object() || !plain(section, 0) {
+            return None;
+        }
+        body.insert(key.clone(), section.clone());
+    }
+    Some(Part { id, part, of, body })
+}
+
+/// A section's name, and the names inside it: a short lowercase word.
+fn plain_key(key: &str) -> bool {
+    (1..=24).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A value the device may send: numbers, true or false, null, short printable ASCII text, and
+/// arrays and objects of them, no more than three levels below a section.
+fn plain(value: &Value, depth: usize) -> bool {
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+        Value::String(text) => {
+            text.len() <= MAX_TEXT && text.bytes().all(|b| (0x20..0x7f).contains(&b))
+        }
+        Value::Array(items) => {
+            depth < 3 && items.len() <= MAX_ITEMS && items.iter().all(|v| plain(v, depth + 1))
+        }
+        Value::Object(fields) => {
+            depth < 3
+                && fields.len() <= MAX_ITEMS
+                && fields
+                    .iter()
+                    .all(|(key, v)| plain_key(key) && plain(v, depth + 1))
+        }
+    }
 }
 
 /// Puts the parts of one answer together.
@@ -60,9 +108,32 @@ impl Collect {
 
     /// Takes a part; returns the whole answer once every part is in, or why it cannot be put
     /// together. A part of another answer, or one already taken, changes nothing.
-    pub fn take(&mut self, _part: Part) -> Option<Result<Value, Failure>> {
-        let _ = (&self.of, &self.parts);
-        None
+    pub fn take(&mut self, part: Part) -> Option<Result<Value, Failure>> {
+        if part.id != self.id || self.parts.contains_key(&part.part) {
+            return None;
+        }
+        if *self.of.get_or_insert(part.of) != part.of {
+            return Some(Err(Failure::Damaged));
+        }
+        self.parts.insert(part.part, part.body);
+        if self.parts.len() < part.of as usize {
+            return None;
+        }
+        let mut whole = Map::new();
+        for body in self.parts.values() {
+            for (key, section) in body {
+                match (whole.get_mut(key), section) {
+                    (None, _) => {
+                        whole.insert(key.clone(), section.clone());
+                    }
+                    (Some(Value::Array(joined)), Value::Array(more)) => {
+                        joined.extend(more.iter().cloned())
+                    }
+                    _ => return Some(Err(Failure::Damaged)),
+                }
+            }
+        }
+        Some(Ok(Value::Object(whole)))
     }
 }
 
@@ -105,13 +176,49 @@ impl DiagReply {
 /// about it), asks again every [`POLL`] through `pause`, and returns the device's answer or why
 /// there is none. `ask` fails only when the resident cannot be reached.
 pub fn take(
-    _ask: impl FnMut(Option<u32>) -> Result<DiagReply, String>,
-    _pause: impl FnMut(Duration),
+    mut ask: impl FnMut(Option<u32>) -> Result<DiagReply, String>,
+    mut pause: impl FnMut(Duration),
 ) -> Result<Value, String> {
-    Err("not yet".into())
+    let unexpected = || "unexpected answer from the resident".to_owned();
+    let id = match ask(None)? {
+        DiagReply::Started { id } => id,
+        DiagReply::Failed { failure } => return Err(failure.message().into()),
+        _ => return Err(unexpected()),
+    };
+    let polls = (ANSWER_WAIT + Duration::from_secs(3)).as_millis() / POLL.as_millis();
+    for _ in 0..polls {
+        pause(POLL);
+        match ask(Some(id))? {
+            DiagReply::Pending => {}
+            DiagReply::Done { diag } => return Ok(diag),
+            DiagReply::Failed { failure } => return Err(failure.message().into()),
+            DiagReply::Started { .. } => return Err(unexpected()),
+        }
+    }
+    Err(Failure::Timeout.message().into())
+}
+
+/// The answer as the file `--hud-diag` writes: indented JSON ending with a line break.
+pub fn to_text(diag: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(diag).unwrap_or_else(|_| "{}".into());
+    text.push('\n');
+    text
+}
+
+/// Writes the answer to `path` at once or not at all.
+pub fn save(diag: &Value, path: &std::path::Path) -> Result<(), String> {
+    crate::atomic_file::write(path, to_text(diag).as_bytes(), false)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// One line for the command line: how many power records and problems the answer holds.
-pub fn summary(_diag: &Value) -> String {
-    String::new()
+pub fn summary(diag: &Value) -> String {
+    let count = |key: &str| diag.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let (power, problems) = (count("power"), count("problems"));
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    format!(
+        "{power} power record{}, {problems} problem{}",
+        plural(power),
+        plural(problems)
+    )
 }

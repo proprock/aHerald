@@ -47,7 +47,8 @@ and keeps a queue so nothing is lost while you are away.
   read-only token (`[hud]`, off by default). It can also relay the HUD of a remote workstation. It only
   reads: it never answers an agent ([configuration](docs/configuration.md#desk-hud-over-a-serial-port-ah-325),
   [protocol](docs/hud-protocol.md)). `aherald --hud-screenshot shot.png` saves what a device on the
-  cable shows ([screenshot](docs/configuration.md#a-screenshot-of-the-hud-ah-347)).
+  cable shows ([screenshot](docs/configuration.md#a-screenshot-of-the-hud-ah-347)), and
+  `aherald --hud-diag diag.json` its diagnostics and power log ([protocol](docs/hud-protocol.md#diagnostics-usb-only)).
 - **Click to activate:** a click can bring the originating terminal or [Claude Desktop](https://claude.ai/download) session forward;
   on Windows, on macOS when you opt in, and on Linux X11 for one-session terminals, cards are
   suppressed while that session is focused (see [limits](#limits)).

@@ -11,6 +11,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Added
+- `aherald --hud-diag PATH` asks the HUD device on the serial cable for its diagnostics: system,
+  battery, link, its log of problems and a power log of five-minute rows over the last day, written
+  as one JSON file. Needs aHerald-hud firmware with HUD-059 (AH-367).
+
 ## [0.28.5] - 2026-12-07
 
 ### Added

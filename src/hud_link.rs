@@ -81,11 +81,14 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
         return Some(Incoming::Hello {
             shot: cap("shot"),
             show: cap("show"),
-            diag: false,
+            diag: cap("diag"),
         });
     }
     if let Some(shown) = object.get("shown") {
         return crate::hud_show::parse_shown(shown).map(Incoming::Shown);
+    }
+    if let Some(diag) = object.get("diag") {
+        return crate::hud_diag::parse_part(diag).map(Incoming::Diag);
     }
     if let Some(shot) = object.get("shot") {
         return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);

@@ -315,8 +315,38 @@ pub fn hud_show(cli: &Cli) -> Result<(), String> {
 
 /// `--hud-diag PATH`: the running resident, which holds the serial port, asks the HUD for its
 /// diagnostics (AH-367); this process polls for them and writes them as JSON.
-pub fn hud_diag(_cli: &Cli) -> Result<(), String> {
-    Err("--hud-diag is not implemented yet".into())
+pub fn hud_diag(cli: &Cli) -> Result<(), String> {
+    use aherald::ipc::{Request, Response};
+    use std::io::Write;
+    config_path(cli)?;
+    let path = cli
+        .diag
+        .clone()
+        .ok_or("--hud-diag requires a file path or -")?;
+    let scope = aherald::local::Scope::current("resident")?;
+    let diag = aherald::hud_diag::take(
+        |id| match ask_resident(&scope, &Request::HudDiag { id }, "--hud-diag")? {
+            Response::HudDiag { diag } => Ok(diag),
+            _ => Err(too_old("--hud-diag")),
+        },
+        std::thread::sleep,
+    )?;
+    let text = aherald::hud_diag::to_text(&diag);
+    let summary = aherald::hud_diag::summary(&diag);
+    if path.as_os_str() == "-" {
+        let mut out = std::io::stdout();
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|e| format!("cannot write the diagnostics: {e}"))?;
+        eprintln!("aHerald: HUD diagnostics, {summary}");
+    } else {
+        aherald::hud_diag::save(&diag, &path)?;
+        eprintln!(
+            "aHerald: HUD diagnostics written to {} ({summary})",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 fn screenshot(scope: &aherald::local::Scope, path: &std::path::Path) -> Result<(), String> {
