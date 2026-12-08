@@ -163,6 +163,9 @@ pub fn help() -> &'static str {
         "  --hud-diag PATH                 Ask the HUD device on the serial cable, through the running\n",
         "                                  resident, for its diagnostics (system, battery, link, problems\n",
         "                                  and its power log) and write them to PATH as JSON (- for stdout).\n",
+        "  --hud-log PATH [--since N]      Ask the HUD device on the serial cable for its debug log, page\n",
+        "                                  by page, from event N on (all it keeps without --since), and\n",
+        "                                  write it to PATH as JSON Lines (- for stdout).\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -377,6 +380,21 @@ impl Cli {
                     let path = args.next().ok_or("--hud-diag requires a file path or -")?;
                     cli.diag = Some(PathBuf::from(path));
                 }
+                "--hud-log" => {
+                    if cli.operation.replace(Operation::HudLog).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-log requires a file path or -")?;
+                    cli.log = Some(PathBuf::from(path));
+                }
+                "--since" => {
+                    let value = args.next().ok_or("--since requires a number")?;
+                    cli.since = Some(
+                        value
+                            .parse()
+                            .map_err(|_| "--since expects a whole number from 0")?,
+                    );
+                }
                 "--hud-forget-wifi" => {
                     if cli.operation.replace(Operation::HudForgetWifi).is_some() {
                         return Err("conflicting explicit operations".into());
@@ -523,6 +541,7 @@ impl Cli {
                     | Operation::HudScreenshot
                     | Operation::HudShow
                     | Operation::HudDiag
+                    | Operation::HudLog
             )
         ) && cli.mode.is_some()
         {
@@ -561,6 +580,9 @@ impl Cli {
                 || cli.apply)
         {
             return Err("--raw-output only accepts --harness".into());
+        }
+        if cli.since.is_some() && cli.operation != Some(Operation::HudLog) {
+            return Err("--since is only valid with --hud-log".into());
         }
         if (show_view.is_some() || show_orientation.is_some()) && show_page.is_none() {
             return Err("--view and --orientation are only valid with --hud-show".into());
@@ -744,6 +766,8 @@ mod tests {
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         ("--hud-show", &["--hud-show", "weather"]),
         ("--hud-diag", &["--hud-diag", "diag.json"]),
+        ("--hud-log", &["--hud-log", "log.jsonl"]),
+        ("--since", &["--hud-log", "log.jsonl", "--since", "5"]),
         ("--view", &["--hud-show", "clock", "--view", "1"]),
         (
             "--orientation",

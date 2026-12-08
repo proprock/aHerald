@@ -350,8 +350,40 @@ pub fn hud_diag(cli: &Cli) -> Result<(), String> {
 }
 
 /// `--hud-log PATH [--since N]`: the HUD's debug log, page by page (AH-367).
-pub fn hud_log(_cli: &Cli) -> Result<(), String> {
-    Err("--hud-log is not implemented yet".into())
+pub fn hud_log(cli: &Cli) -> Result<(), String> {
+    use aherald::ipc::{Request, Response};
+    use std::io::Write;
+    config_path(cli)?;
+    let path = cli
+        .log
+        .clone()
+        .ok_or("--hud-log requires a file path or -")?;
+    let scope = aherald::local::Scope::current("resident")?;
+    let (events, next) = aherald::hud_diag::take_log(
+        |id, from| {
+            let from = id.is_none().then_some(from);
+            match ask_resident(&scope, &Request::HudDiag { id, from }, "--hud-log")? {
+                Response::HudDiag { diag } => Ok(diag),
+                _ => Err(too_old("--hud-log")),
+            }
+        },
+        std::thread::sleep,
+        cli.since.unwrap_or(0),
+    )?;
+    let text = aherald::hud_diag::log_text(&events);
+    if path.as_os_str() == "-" {
+        let mut out = std::io::stdout();
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|e| format!("cannot write the log: {e}"))?;
+    } else {
+        aherald::hud_diag::save_text(&text, &path)?;
+    }
+    eprintln!(
+        "aHerald: HUD debug log, {} events; next time --since {next}",
+        events.len()
+    );
+    Ok(())
 }
 
 fn screenshot(scope: &aherald::local::Scope, path: &std::path::Path) -> Result<(), String> {

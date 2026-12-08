@@ -83,13 +83,14 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
             shot: cap("shot"),
             show: cap("show"),
             diag: cap("diag"),
-            log: false,
+            log: cap("log"),
         });
     }
     if let Some(shown) = object.get("shown") {
         return crate::hud_show::parse_shown(shown).map(Incoming::Shown);
     }
-    if let Some(diag) = object.get("diag") {
+    // The debug log's pages come as parts like the diagnostics' (AH-367).
+    if let Some(diag) = object.get("diag").or_else(|| object.get("log")) {
         return crate::hud_diag::parse_part(diag).map(Incoming::Diag);
     }
     if let Some(shot) = object.get("shot") {

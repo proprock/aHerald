@@ -70,15 +70,16 @@ most 32 sessions and forgets the one with the oldest `since` first.
   again when 3 heartbeats are missed. The host answers with the current snapshot. Optional `caps`, a
   list of strings, names the requests the device takes beyond the snapshot: `"shot"` for a
   screenshot (AH-347), `"show"` for showing a page (AH-348), `"networks"` for several saved Wi-Fi networks (AH-356),
-  `"diag"` for diagnostics (AH-367). A hello without `caps` takes none.
+  `"diag"` for diagnostics and `"log"` for the debug log (AH-367). A hello without `caps` takes none.
 - Host to device:
   - the snapshot on every change of `rev`;
   - `AHUD1 <crc32> {"hb":<now>}` every 20 s otherwise.
   - `AHUD1 <crc32> {"shot":<id>}` when the user runs `aherald --hud-screenshot` (see Screenshot).
   - `AHUD1 <crc32> {"show":{…}}` when the user runs `aherald --hud-show` (see Show a page).
-  - `AHUD1 <crc32> {"diag":{"id":<id>}}` when the user runs `aherald --hud-diag` (see Diagnostics).
+  - `AHUD1 <crc32> {"diag":{"id":<id>}}` when the user runs `aherald --hud-diag`, and
+    `{"log":{"id":<id>,"from":<seq>}}` for each page of `aherald --hud-log` (see Diagnostics).
 - Nothing else exists. The host ignores anything it receives except `hello`, and `shot`, `shown`
-  and `diag` replies to its own requests, and `provisioned` while `--hud-provision` waits for it (see
+  `diag` and `log` replies to its own requests, and `provisioned` while `--hud-provision` waits for it (see
   Provisioning).
 
 ## Screenshot (USB only)
@@ -225,6 +226,31 @@ data. Like the screenshot it exists only on the serial link and needs `"diag"` i
 
 Fixtures: [`tests/fixtures/hud/diag/`](../tests/fixtures/hud/diag/) holds a request
 (`request.txt`) and a three-part answer (`reply.txt`).
+
+### The debug log
+
+`aherald --hud-log PATH [--since N]` reads the device's debug log: events kept in its ordinary
+memory, so a restart other than a power loss keeps them but deep sleep clears them (the problem log
+and the power log above keep what matters across sleep). It needs `"log"` in the hello's `caps`.
+
+- Host to device: `{"log":{"id":6,"from":0}}`, `from` the first event's sequence number wanted (0
+  for all kept).
+- Device to host: one page of the log in parts, checked and put together as the diagnostics' are:
+
+  ```json
+  {"log":{"id":6,"part":0,"of":2,"first":1,"next":4,"more":false,"events":[[1,1796713000,1200,3,"start: power_on"],…]}}
+  {"log":{"id":6,"part":1,"of":2,"events":[[3,1796713070,71000,3,"poll: 204 in 120 ms"]]}}
+  ```
+
+  `first` is the oldest event the device still keeps, `next` the number after the last one sent,
+  `more` whether more follow. Each event is `[sequence, Unix seconds (0 unknown), milliseconds since
+  its boot, boot, text]`; the text is a stage and what happened, under the same rule as the problem
+  log: never a password, a token, a URL, a network's name or snapshot content.
+- The host asks page after page from `next` while `more` is true and the page moved on, at most 64
+  pages, and writes the events as JSON Lines; `--since` takes up where an earlier run said.
+
+Fixtures: [`tests/fixtures/hud/log/`](../tests/fixtures/hud/log/) holds a request and a two-part
+page.
 
 ## Wi-Fi (HTTP on the `[remote]` listener)
 

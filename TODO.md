@@ -1083,7 +1083,9 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   rows over up to 24 h, and writes them as one JSON document (`docs/hud-protocol.md`, Diagnostics;
   `docs/privacy.md`). The request needs `"diag"` in the hello's `caps`, carries an `id` like `shot`
   and `show`, and is answered in parts of at most 4096 bytes that the resident puts together; the
-  host checks the parts' shape and limits but reads no field inside them.
+  host checks the parts' shape and limits but reads no field inside them. Then (owner, same day):
+  a debug log of events in the device's ordinary memory, read only over USB page by page with
+  `aherald --hud-log PATH [--since N]` (`{"log":{"id","from"}}`, `"log"` in `caps`), JSON Lines.
   Acceptance: unit tests for the request, the parts' limits, putting parts together and the command
   line's polling (`tests/api/hud_diag.rs`), the hub against a fake device (`tests/hud_serial.rs`,
   `diag`); `--hud-diag` in `--help`. Hand check (macOS, a Sticky with HUD-059 on the cable):

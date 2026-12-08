@@ -25,9 +25,12 @@ pub fn request_frame(id: u32) -> String {
 }
 
 /// The request for the debug log from event `from` on.
-pub fn log_request_frame(_id: u32, _from: u64) -> String {
-    String::new()
+pub fn log_request_frame(id: u32, from: u64) -> String {
+    frame(&format!("{{\"log\":{{\"id\":{id},\"from\":{from}}}}}"))
 }
+
+/// The most pages one `--hud-log` reads.
+pub const MAX_PAGES: usize = 64;
 
 /// One page of the debug log: its events, the oldest the device keeps, the one after the last sent,
 /// and whether more follow.
@@ -40,24 +43,53 @@ pub struct LogPage {
 }
 
 /// The page an answer to a log request holds, or `None` when it is not one.
-pub fn log_page(_answer: &Value) -> Option<LogPage> {
-    None
+pub fn log_page(answer: &Value) -> Option<LogPage> {
+    let events = answer.get("events")?.as_array()?;
+    // Each event is [sequence, Unix seconds, milliseconds since its boot, boot, text].
+    let event = |e: &Value| {
+        e.as_array()
+            .is_some_and(|f| f.len() == 5 && f[..4].iter().all(Value::is_u64) && f[4].is_string())
+    };
+    if !events.iter().all(event) {
+        return None;
+    }
+    Some(LogPage {
+        events: events.clone(),
+        first: answer.get("first")?.as_u64()?,
+        next: answer.get("next")?.as_u64()?,
+        more: answer.get("more")?.as_bool()?,
+    })
 }
 
 /// The events as JSON Lines.
-pub fn log_text(_events: &[Value]) -> String {
-    String::new()
+pub fn log_text(events: &[Value]) -> String {
+    events.iter().map(|event| format!("{event}\n")).collect()
 }
 
 /// The command line's side of `--hud-log`: asks page after page from `since` through `ask`
 /// (`None` with the first event starts a request, `Some(id)` asks about it) and returns the events
 /// and the number to go on from next time.
 pub fn take_log(
-    _ask: impl FnMut(Option<u32>, u64) -> Result<DiagReply, String>,
-    _pause: impl FnMut(Duration),
+    mut ask: impl FnMut(Option<u32>, u64) -> Result<DiagReply, String>,
+    mut pause: impl FnMut(Duration),
     since: u64,
 ) -> Result<(Vec<Value>, u64), String> {
-    Ok((Vec::new(), since))
+    let mut events = Vec::new();
+    let mut from = since;
+    for _ in 0..MAX_PAGES {
+        let answer = take(|id| ask(id, from), &mut pause)?;
+        let page = log_page(&answer).ok_or(Failure::Damaged.message())?;
+        events.extend(page.events);
+        // A page that does not move on would be asked for again and again.
+        let moved = page.next > from;
+        if moved {
+            from = page.next;
+        }
+        if !page.more || !moved {
+            break;
+        }
+    }
+    Ok((events, from))
 }
 
 /// One part of the device's answer.
@@ -239,6 +271,12 @@ pub fn to_text(diag: &Value) -> String {
     let mut text = serde_json::to_string_pretty(diag).unwrap_or_else(|_| "{}".into());
     text.push('\n');
     text
+}
+
+/// Writes `text` to `path` at once or not at all.
+pub fn save_text(text: &str, path: &std::path::Path) -> Result<(), String> {
+    crate::atomic_file::write(path, text.as_bytes(), false)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// Writes the answer to `path` at once or not at all.
