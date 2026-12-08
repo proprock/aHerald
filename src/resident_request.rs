@@ -573,6 +573,12 @@ fn respond_with_focus(
             },
             Effects::default(),
         ),
+        Request::HudDiag { id } => (
+            Response::HudDiag {
+                diag: crate::hud_service::diag_reply(id),
+            },
+            Effects::default(),
+        ),
         Request::HudShot { id } => (
             Response::HudShot {
                 shot: crate::hud_service::shot_reply(id),

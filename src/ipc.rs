@@ -68,6 +68,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
     },
+    /// `aherald --hud-diag` (AH-367): without `id` asks the HUD on the serial cable for its
+    /// diagnostics, with it asks how that request stands. Answered at once.
+    HudDiag {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     CodexContext {
         report: crate::codex_context::Report,
     },
@@ -115,6 +121,9 @@ pub enum Response {
     },
     HudShow {
         show: crate::hud_show::ShowReply,
+    },
+    HudDiag {
+        diag: crate::hud_diag::DiagReply,
     },
 }
 #[cfg(windows)]

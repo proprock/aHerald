@@ -753,3 +753,96 @@ mod show {
         assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Lost));
     }
 }
+
+/// AH-367: the device's diagnostics, asked for through the hub that holds the port.
+mod diag {
+    use super::*;
+    use aherald::{hud_diag::Progress, hud_shot::Failure};
+
+    const CAPS: &str =
+        r#"{"hello":{"fw":"0.36.0","proto":[1],"w":800,"h":480,"caps":["shot","show","diag"]}}"#;
+
+    fn hub_with(hello: &str) -> (Device, Hub) {
+        let mut device = Device::new();
+        let (settings, _) = settings(Some(device.path.clone()), Duration::from_secs(60));
+        let hub = Hub::start(settings);
+        hub.observe(&activity("s1"));
+        device
+            .snapshot_with(1, WAIT)
+            .expect("a snapshot with the session");
+        device.send(hello);
+        device.snapshot(WAIT).expect("the snapshot after hello");
+        (device, hub)
+    }
+
+    fn request(device: &mut Device) -> Option<serde_json::Value> {
+        let deadline = Instant::now() + WAIT;
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            if let Some(found) = value.get("diag") {
+                return Some(found.clone());
+            }
+        }
+        None
+    }
+
+    fn outcome(hub: &Hub, id: u32, limit: Duration) -> Progress {
+        let deadline = Instant::now() + limit;
+        loop {
+            let progress = hub.diag(id);
+            if progress != Progress::Pending || Instant::now() > deadline {
+                return progress;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn the_device_gets_the_request_and_its_parts_come_back_as_one() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_diag().expect("the request starts");
+        assert_eq!(hub.start_diag(), Err(Failure::Busy));
+        assert_eq!(
+            request(&mut device).expect("the request"),
+            serde_json::json!({"id": id})
+        );
+        // A part of another answer is not this one's.
+        device.send(&format!(
+            r#"{{"diag":{{"id":{},"part":0,"of":1,"system":{{"fw":"old"}}}}}}"#,
+            id + 1
+        ));
+        device.send(&format!(
+            r#"{{"diag":{{"id":{id},"part":1,"of":2,"power":[[2]]}}}}"#
+        ));
+        assert_eq!(hub.diag(id), Progress::Pending, "one part is still out");
+        device.send(&format!(
+            r#"{{"diag":{{"id":{id},"part":0,"of":2,"system":{{"fw":"0.36.0"}},"power":[[1]]}}}}"#
+        ));
+        assert_eq!(
+            outcome(&hub, id, WAIT),
+            Progress::Done(serde_json::json!({"system":{"fw":"0.36.0"},"power":[[1],[2]]}))
+        );
+        assert_eq!(
+            hub.diag(id),
+            Progress::Failed(Failure::Lost),
+            "handed over once"
+        );
+    }
+
+    #[test]
+    fn a_device_whose_hello_does_not_name_it_is_refused_at_once() {
+        let (_device, hub) = hub_with(
+            r#"{"hello":{"fw":"0.35.8","proto":[1],"w":800,"h":480,"caps":["shot","show"]}}"#,
+        );
+        assert_eq!(hub.start_diag(), Err(Failure::TooOld));
+        assert!(hub.start_shot().is_ok(), "the screenshot is still offered");
+    }
+
+    #[test]
+    fn a_device_that_goes_away_loses_the_request() {
+        let (mut device, hub) = hub_with(CAPS);
+        let id = hub.start_diag().unwrap();
+        request(&mut device).expect("the request");
+        drop(device);
+        assert_eq!(outcome(&hub, id, WAIT), Progress::Failed(Failure::Lost));
+    }
+}

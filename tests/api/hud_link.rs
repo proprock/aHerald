@@ -25,7 +25,8 @@ fn a_hello_frame_is_read() {
         parse_line(line.trim_end().as_bytes()),
         Some(Incoming::Hello {
             shot: false,
-            show: false
+            show: false,
+            diag: false
         })
     );
 }
@@ -51,7 +52,11 @@ fn a_hello_names_whether_the_device_takes_screenshots() {
         let line = frame(json);
         assert_eq!(
             parse_line(line.trim_end().as_bytes()),
-            Some(Incoming::Hello { shot, show: false }),
+            Some(Incoming::Hello {
+                shot,
+                show: false,
+                diag: false
+            }),
             "{json}"
         );
     }
@@ -117,7 +122,11 @@ fn a_hello_names_whether_the_device_shows_pages_on_request() {
         ));
         assert_eq!(
             parse_line(line.trim_end().as_bytes()),
-            Some(Incoming::Hello { shot, show }),
+            Some(Incoming::Hello {
+                shot,
+                show,
+                diag: false
+            }),
             "{caps}"
         );
     }

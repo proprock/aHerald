@@ -34,6 +34,8 @@ pub enum Operation {
     HudScreenshot,
     /// `--hud-show`, with `--hud-screenshot` afterwards when given too.
     HudShow,
+    /// `--hud-diag PATH` (AH-367).
+    HudDiag,
     /// Internal: the resident process that a launcher started (`--resident-child SCOPE --config PATH`).
     ResidentChild,
     /// Internal: the process that shows one card (`--display-child --config PATH`, event on stdin).
@@ -111,6 +113,8 @@ pub struct Cli {
     pub forget_ssid: Option<String>,
     /// What `--hud-show` asks the HUD to show (AH-348).
     pub show: Option<crate::hud_show::Show>,
+    /// Where `--hud-diag` writes the HUD's diagnostics; `-` for standard output (AH-367).
+    pub diag: Option<PathBuf>,
 }
 
 /// The text of `--help`, grouped by purpose. Every public flag appears here; the internal
@@ -866,6 +870,28 @@ mod tests {
         assert!(parse(&["--hud-forget-wifi"]).is_err());
         assert!(parse(&["--hud-networks", "--hud-forget-wifi", "Home"]).is_err());
         assert!(parse(&["--hud-networks", "--resident"]).is_err());
+    }
+
+    /// AH-367: `--hud-diag` takes where to write, and nothing else goes with it.
+    #[test]
+    fn hud_diag_takes_a_path() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        let cli = parse(&["--hud-diag", "night.json"]).unwrap();
+        assert_eq!(cli.operation, Some(Operation::HudDiag));
+        assert_eq!(cli.diag, Some(PathBuf::from("night.json")));
+        assert_eq!(
+            parse(&["--hud-diag", "-"]).unwrap().diag,
+            Some(PathBuf::from("-"))
+        );
+        for bad in [
+            &["--hud-diag"][..],
+            &["--hud-diag", "a.json", "--hud-show", "home"],
+            &["--hud-diag", "a.json", "--hud-screenshot", "a.png"],
+            &["--hud-diag", "a.json", "--status"],
+            &["--hud-diag", "a.json", "--resident"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     /// AH-348: `--hud-show` checks its values before anything is sent, and chains a screenshot.

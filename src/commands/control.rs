@@ -313,6 +313,12 @@ pub fn hud_show(cli: &Cli) -> Result<(), String> {
     }
 }
 
+/// `--hud-diag PATH`: the running resident, which holds the serial port, asks the HUD for its
+/// diagnostics (AH-367); this process polls for them and writes them as JSON.
+pub fn hud_diag(_cli: &Cli) -> Result<(), String> {
+    Err("--hud-diag is not implemented yet".into())
+}
+
 fn screenshot(scope: &aherald::local::Scope, path: &std::path::Path) -> Result<(), String> {
     use aherald::ipc::{Request, Response};
     let ask = |id| match ask_resident(scope, &Request::HudShot { id }, "--hud-screenshot")? {

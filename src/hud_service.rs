@@ -5,6 +5,7 @@ use crate::{
     agent::Agent,
     events::Event,
     hud::{Labels, Model, Snapshot},
+    hud_diag::{self, DiagReply},
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
     hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
     hud_shot::{Capture, Failure, MIN_INTERVAL, Progress, ShotReply, request_frame},
@@ -355,6 +356,16 @@ impl Hub {
         }
     }
 
+    /// Asks the device on the cable for its diagnostics (AH-367); never blocks on I/O.
+    pub fn start_diag(&self) -> Result<u32, Failure> {
+        Err(Failure::Off)
+    }
+
+    /// Where the request for diagnostics `id` stands; a finished one is handed over once.
+    pub fn diag(&self, _id: u32) -> hud_diag::Progress {
+        hud_diag::Progress::Failed(Failure::Lost)
+    }
+
     /// Where the screenshot `id` stands; a finished one is handed over once.
     pub fn shot(&self, id: u32) -> Progress {
         let mut slot = lock(&self.shared.shot);
@@ -489,7 +500,7 @@ impl Shared {
     /// request to show a page.
     fn take_line(&self, incoming: Option<Incoming>) -> bool {
         match incoming {
-            Some(Incoming::Hello { shot, show }) => {
+            Some(Incoming::Hello { shot, show, .. }) => {
                 let mut slot = lock(&self.shot);
                 slot.capable = Some(shot);
                 slot.show_capable = Some(show);
@@ -863,6 +874,14 @@ pub fn shot_reply(id: Option<u32>) -> ShotReply {
             Err(failure) => ShotReply::Failed { failure },
         },
         Some(id) => ShotReply::from_progress(hub.shot(id)),
+    }
+}
+
+/// The resident's answer to `--hud-diag` (AH-367): without `id` starts a request, with it asks
+/// about it.
+pub fn diag_reply(_id: Option<u32>) -> DiagReply {
+    DiagReply::Failed {
+        failure: Failure::Off,
     }
 }
 
