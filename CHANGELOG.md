@@ -11,6 +11,12 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- `aherald --hud-show usage` names the HUD's quota page, as its Home tile USAGE and Claude Code's
+  `/usage` do; `quota` is no longer accepted. Firmware before aHerald-hud HUD-062 ignores the page
+  (AH-368).
+
 ## [0.28.5] - 2026-12-07
 
 ### Added
