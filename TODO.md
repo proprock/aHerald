@@ -1076,6 +1076,16 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   wake it, run the Claude Code CLI once, and see no Keychain prompt while the usage card shows the
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
+- [ ] **AH-368 — `--hud-show usage` names the HUD's quota page.** Depends on nothing;
+  aHerald-hud HUD-062 answers it.
+  Asked by the owner on 2026-12-08: the HUD's Home calls the quota page USAGE, as Claude Code's
+  `/usage`, so `--hud-show` and the show record call it `usage`; `quota` is refused. Done on
+  `feature/AH-368-hud-usage-page`: `hud_show::PAGES`, `docs/hud-protocol.md`,
+  `docs/configuration.md`, `CHANGELOG.md`; `cargo test` 1262 passed, clippy clean.
+  Acceptance left: on the cable with firmware from HUD-062, `aherald --hud-show usage` shows the
+  page and its answer names `usage`; with firmware before it, the page is ignored and the rest of
+  the request applies.
+
 - [ ] **AH-366 — The Homebrew cask job outlives its time limit.** No dependencies.
   In the 0.28.5 release (2026-12-07) `update_tap` in `.github/workflows/release.yml` was cancelled
   at its 15-minute `timeout-minutes` while `gh pr checks --watch --fail-fast` waited on the tap's
