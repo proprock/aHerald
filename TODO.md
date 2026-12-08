@@ -1076,35 +1076,16 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   wake it, run the Claude Code CLI once, and see no Keychain prompt while the usage card shows the
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
-- [ ] **AH-368 — `--hud-show usage` names the HUD's quota page.** Depends on nothing;
-  aHerald-hud HUD-062 answers it.
-  Asked by the owner on 2026-12-08: the HUD's Home calls the quota page USAGE, as Claude Code's
-  `/usage`, so `--hud-show` and the show record call it `usage`; `quota` is refused. Done on
-  `feature/AH-368-hud-usage-page`: `hud_show::PAGES`, `docs/hud-protocol.md`,
-  `docs/configuration.md`, `CHANGELOG.md`; `cargo test` 1262 passed, clippy clean.
-  Hand check (2026-12-08, Linux, USB, firmware aHerald-hud `0.35.8+bd4cd58` from HUD-062, aHerald
-  built from AH-367 with this branch merged, `0.28.5+6af804a.dirty`): `aherald --hud-show usage
-  --view 0 --hud-screenshot usage.png` answered "the HUD shows usage, view 0" and the screenshot
-  showed the page; `--hud-show quota` is refused with the list of pages. Acceptance left: with
-  firmware before HUD-062 (0.35.8 as released), `--hud-show usage` leaves the page and applies the
-  rest of the request.
 
-- [ ] **AH-367 — The HUD's diagnostics over USB.** Depends on nothing; aHerald-hud HUD-059 answers it.
-  Agreed by the owner on 2026-12-08: a night on battery drew twice what an earlier one did, and the
-  device's About screens show too little to find why. `aherald --hud-diag PATH` asks the device on
-  the cable for its system, battery and link state, its problem log and a power log of five-minute
-  rows over up to 24 h, and writes them as one JSON document (`docs/hud-protocol.md`, Diagnostics;
-  `docs/privacy.md`). The request needs `"diag"` in the hello's `caps`, carries an `id` like `shot`
-  and `show`, and is answered in parts of at most 4096 bytes that the resident puts together; the
-  host checks the parts' shape and limits but reads no field inside them. Then (owner, same day):
-  a debug log of events in the device's ordinary memory, read only over USB page by page with
-  `aherald --hud-log PATH [--since N]` (`{"log":{"id","from"}}`, `"log"` in `caps`), JSON Lines.
-  Acceptance: unit tests for the request, the parts' limits, putting parts together and the command
-  line's polling (`tests/api/hud_diag.rs`), the hub against a fake device (`tests/hud_serial.rs`,
-  `diag`); `--hud-diag` in `--help`. Hand check (macOS, a Sticky with HUD-059 on the cable):
-  `aherald --hud-diag diag.json` writes a document whose `power` rows cover the time since the last
-  power loss and whose `system.fw` is the firmware's version; with firmware before HUD-059 it says
-  at once that the firmware is too old.
+- [ ] **AH-369 — `--hud-diag` against firmware before HUD-059 (left from AH-367).** Depends on
+  nothing. Acceptance: with aHerald-hud 0.35.8 or older on the cable, `aherald --hud-diag diag.json`
+  says at once that the firmware is too old (its hello offers no `diag`), with no wait; recorded
+  with the OS and versions.
+
+- [ ] **AH-370 — `--hud-show usage` against firmware before HUD-062 (left from AH-368).** Depends
+  on nothing. Acceptance: with aHerald-hud 0.35.8 on the cable, `aherald --hud-show usage --view 1`
+  leaves the page shown and applies the view, as `docs/hud-protocol.md` says; recorded with the OS
+  and versions.
 
 - [ ] **AH-366 — The Homebrew cask job outlives its time limit.** No dependencies.
   In the 0.28.5 release (2026-12-07) `update_tap` in `.github/workflows/release.yml` was cancelled

@@ -3,6 +3,47 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-368 — `--hud-show usage` names the HUD's quota page.** Depends on nothing;
+  aHerald-hud HUD-062 answers it.
+  Asked by the owner on 2026-12-08: the HUD's Home calls the quota page USAGE, as Claude Code's
+  `/usage`, so `--hud-show` and the show record call it `usage`; `quota` is refused. Done on
+  `feature/AH-368-hud-usage-page`: `hud_show::PAGES`, `docs/hud-protocol.md`,
+  `docs/configuration.md`, `CHANGELOG.md`; `cargo test` 1262 passed, clippy clean.
+  Hand check (2026-12-08, Linux, USB, firmware aHerald-hud `0.35.8+bd4cd58` from HUD-062, aHerald
+  built from AH-367 with this branch merged, `0.28.5+6af804a.dirty`): `aherald --hud-show usage
+  --view 0 --hud-screenshot usage.png` answered "the HUD shows usage, view 0" and the screenshot
+  showed the page; `--hud-show quota` is refused with the list of pages.
+  Done in PR #229 (merge `ddffe47`): red `dfe67fc`, green `954b9bb`; CI green. Left: firmware
+  before HUD-062 (AH-370).
+
+- [x] **AH-367 — The HUD's diagnostics over USB.** Depends on nothing; aHerald-hud HUD-059 answers it.
+  Agreed by the owner on 2026-12-08: a night on battery drew twice what an earlier one did, and the
+  device's About screens show too little to find why. `aherald --hud-diag PATH` asks the device on
+  the cable for its system, battery and link state, its problem log and a power log of five-minute
+  rows over up to 24 h, and writes them as one JSON document (`docs/hud-protocol.md`, Diagnostics;
+  `docs/privacy.md`). The request needs `"diag"` in the hello's `caps`, carries an `id` like `shot`
+  and `show`, and is answered in parts of at most 4096 bytes that the resident puts together; the
+  host checks the parts' shape and limits but reads no field inside them. Then (owner, same day):
+  a debug log of events in the device's ordinary memory, read only over USB page by page with
+  `aherald --hud-log PATH [--since N]` (`{"log":{"id","from"}}`, `"log"` in `caps`), JSON Lines.
+  Acceptance: unit tests for the request, the parts' limits, putting parts together and the command
+  line's polling (`tests/api/hud_diag.rs`), the hub against a fake device (`tests/hud_serial.rs`,
+  `diag`); `--hud-diag` in `--help`. Hand check (macOS, a Sticky with HUD-059 on the cable):
+  `aherald --hud-diag diag.json` writes a document whose `power` rows cover the time since the last
+  power loss and whose `system.fw` is the firmware's version; with firmware before HUD-059 it says
+  at once that the firmware is too old.
+  Done in PR #228 (merge `4b02030`): red `cff3d0e`, green `c6ac335`; red `c0c24e6`, green `6af804a`;
+  Windows fixtures kept LF `c3b725a`; CI green on Linux, macOS and Windows.
+  - 2026-12-08 **checked by hand on hardware** (macOS, aHerald `0.28.5+c6ac335`, firmware
+    `0.35.8+fdcc9a1`, USB): `--hud-diag` answered with `system.fw` `0.35.8+fdcc9a1` and its first
+    power row after 5 minutes. (Linux, aHerald `0.28.5+6af804a`, firmware `0.35.8+b4fcea2` to
+    `+bd4cd58`, USB, many starts and deep sleeps): the power rows covered the time since the last
+    power loss across deep sleeps once HUD-059's `b14d87e` stopped the start from zeroing them;
+    `--hud-log` read the events from 1 without gaps and `--since` read on. Left: the message for
+    firmware before HUD-059 (AH-369); the first request after a device start goes unanswered
+    (aHerald-hud HUD-061).
+
+
 - [x] **AH-361 — `--hud-show about --view N` opens About's debug screens.**
   The protocol line in `docs/hud-protocol.md` (`view` on `about`) landed in PR #222 and was updated
   there for HUD-052's numbering (0 About, 1 SYSTEM, 2 LOG, 3 and up LOG's later screens); aHerald passes
