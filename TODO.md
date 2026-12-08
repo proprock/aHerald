@@ -1082,9 +1082,12 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   `/usage`, so `--hud-show` and the show record call it `usage`; `quota` is refused. Done on
   `feature/AH-368-hud-usage-page`: `hud_show::PAGES`, `docs/hud-protocol.md`,
   `docs/configuration.md`, `CHANGELOG.md`; `cargo test` 1262 passed, clippy clean.
-  Acceptance left: on the cable with firmware from HUD-062, `aherald --hud-show usage` shows the
-  page and its answer names `usage`; with firmware before it, the page is ignored and the rest of
-  the request applies.
+  Hand check (2026-12-08, Linux, USB, firmware aHerald-hud `0.35.8+bd4cd58` from HUD-062, aHerald
+  built from AH-367 with this branch merged, `0.28.5+6af804a.dirty`): `aherald --hud-show usage
+  --view 0 --hud-screenshot usage.png` answered "the HUD shows usage, view 0" and the screenshot
+  showed the page; `--hud-show quota` is refused with the list of pages. Acceptance left: with
+  firmware before HUD-062 (0.35.8 as released), `--hud-show usage` leaves the page and applies the
+  rest of the request.
 
 - [ ] **AH-366 — The Homebrew cask job outlives its time limit.** No dependencies.
   In the 0.28.5 release (2026-12-07) `update_tap` in `.github/workflows/release.yml` was cancelled
