@@ -573,9 +573,9 @@ fn respond_with_focus(
             },
             Effects::default(),
         ),
-        Request::HudDiag { id } => (
+        Request::HudDiag { id, from } => (
             Response::HudDiag {
-                diag: crate::hud_service::diag_reply(id),
+                diag: crate::hud_service::diag_reply(id, from),
             },
             Effects::default(),
         ),

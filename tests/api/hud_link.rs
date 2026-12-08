@@ -26,7 +26,8 @@ fn a_hello_frame_is_read() {
         Some(Incoming::Hello {
             shot: false,
             show: false,
-            diag: false
+            diag: false,
+            log: false
         })
     );
 }
@@ -55,7 +56,8 @@ fn a_hello_names_whether_the_device_takes_screenshots() {
             Some(Incoming::Hello {
                 shot,
                 show: false,
-                diag: false
+                diag: false,
+                log: false
             }),
             "{json}"
         );
@@ -125,7 +127,8 @@ fn a_hello_names_whether_the_device_shows_pages_on_request() {
             Some(Incoming::Hello {
                 shot,
                 show,
-                diag: false
+                diag: false,
+                log: false
             }),
             "{caps}"
         );

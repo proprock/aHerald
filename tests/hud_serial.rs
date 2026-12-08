@@ -828,6 +828,39 @@ mod diag {
         );
     }
 
+    /// The debug log is asked for from a sequence number and comes back as `log` parts.
+    #[test]
+    fn the_log_is_asked_for_from_a_number_and_comes_back() {
+        let (mut device, hub) = hub_with(
+            r#"{"hello":{"fw":"0.36.0","proto":[1],"w":800,"h":480,"caps":["diag","log"]}}"#,
+        );
+        let id = hub.start_log(7).expect("the request starts");
+        assert_eq!(
+            hub.start_diag(),
+            Err(Failure::Busy),
+            "one request at a time"
+        );
+        let deadline = Instant::now() + WAIT;
+        let mut asked = None;
+        while let Some(value) = device.next(deadline.saturating_duration_since(Instant::now())) {
+            if let Some(found) = value.get("log") {
+                asked = Some(found.clone());
+                break;
+            }
+        }
+        assert_eq!(asked, Some(serde_json::json!({"id": id, "from": 7})));
+        device.send(&format!(
+            r#"{{"log":{{"id":{id},"part":0,"of":1,"first":1,"next":8,"more":false,"events":[[7,0,5,1,"x"]]}}}}"#
+        ));
+        assert!(matches!(outcome(&hub, id, WAIT), Progress::Done(_)));
+    }
+
+    #[test]
+    fn a_device_without_the_log_is_refused_at_once() {
+        let (_device, hub) = hub_with(CAPS);
+        assert_eq!(hub.start_log(0), Err(Failure::TooOld));
+    }
+
     #[test]
     fn a_device_whose_hello_does_not_name_it_is_refused_at_once() {
         let (_device, hub) = hub_with(

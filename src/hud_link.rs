@@ -16,6 +16,7 @@ pub enum Incoming {
         shot: bool,
         show: bool,
         diag: bool,
+        log: bool,
     },
     Provisioned {
         ok: bool,
@@ -82,6 +83,7 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
             shot: cap("shot"),
             show: cap("show"),
             diag: cap("diag"),
+            log: false,
         });
     }
     if let Some(shown) = object.get("shown") {

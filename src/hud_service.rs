@@ -399,6 +399,11 @@ impl Hub {
         Ok(id)
     }
 
+    /// Asks the device on the cable for its debug log from event `from` on (AH-367).
+    pub fn start_log(&self, _from: u64) -> Result<u32, Failure> {
+        Err(Failure::Off)
+    }
+
     /// Where the request for diagnostics `id` stands; a finished one is handed over once.
     pub fn diag(&self, id: u32) -> hud_diag::Progress {
         use hud_diag::Progress as Diag;
@@ -584,7 +589,9 @@ impl Shared {
     /// request to show a page.
     fn take_line(&self, incoming: Option<Incoming>) -> bool {
         match incoming {
-            Some(Incoming::Hello { shot, show, diag }) => {
+            Some(Incoming::Hello {
+                shot, show, diag, ..
+            }) => {
                 let mut slot = lock(&self.shot);
                 slot.capable = Some(shot);
                 slot.show_capable = Some(show);
@@ -988,7 +995,7 @@ pub fn shot_reply(id: Option<u32>) -> ShotReply {
 
 /// The resident's answer to `--hud-diag` (AH-367): without `id` starts a request, with it asks
 /// about it.
-pub fn diag_reply(id: Option<u32>) -> DiagReply {
+pub fn diag_reply(id: Option<u32>, _from: Option<u64>) -> DiagReply {
     let guard = running();
     let Some(hub) = guard.as_ref() else {
         return DiagReply::Failed {

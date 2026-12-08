@@ -24,6 +24,42 @@ pub fn request_frame(id: u32) -> String {
     frame(&format!("{{\"diag\":{{\"id\":{id}}}}}"))
 }
 
+/// The request for the debug log from event `from` on.
+pub fn log_request_frame(_id: u32, _from: u64) -> String {
+    String::new()
+}
+
+/// One page of the debug log: its events, the oldest the device keeps, the one after the last sent,
+/// and whether more follow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LogPage {
+    pub events: Vec<Value>,
+    pub first: u64,
+    pub next: u64,
+    pub more: bool,
+}
+
+/// The page an answer to a log request holds, or `None` when it is not one.
+pub fn log_page(_answer: &Value) -> Option<LogPage> {
+    None
+}
+
+/// The events as JSON Lines.
+pub fn log_text(_events: &[Value]) -> String {
+    String::new()
+}
+
+/// The command line's side of `--hud-log`: asks page after page from `since` through `ask`
+/// (`None` with the first event starts a request, `Some(id)` asks about it) and returns the events
+/// and the number to go on from next time.
+pub fn take_log(
+    _ask: impl FnMut(Option<u32>, u64) -> Result<DiagReply, String>,
+    _pause: impl FnMut(Duration),
+    since: u64,
+) -> Result<(Vec<Value>, u64), String> {
+    Ok((Vec::new(), since))
+}
+
 /// One part of the device's answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {

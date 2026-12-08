@@ -325,7 +325,7 @@ pub fn hud_diag(cli: &Cli) -> Result<(), String> {
         .ok_or("--hud-diag requires a file path or -")?;
     let scope = aherald::local::Scope::current("resident")?;
     let diag = aherald::hud_diag::take(
-        |id| match ask_resident(&scope, &Request::HudDiag { id }, "--hud-diag")? {
+        |id| match ask_resident(&scope, &Request::HudDiag { id, from: None }, "--hud-diag")? {
             Response::HudDiag { diag } => Ok(diag),
             _ => Err(too_old("--hud-diag")),
         },
@@ -347,6 +347,11 @@ pub fn hud_diag(cli: &Cli) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// `--hud-log PATH [--since N]`: the HUD's debug log, page by page (AH-367).
+pub fn hud_log(_cli: &Cli) -> Result<(), String> {
+    Err("--hud-log is not implemented yet".into())
 }
 
 fn screenshot(scope: &aherald::local::Scope, path: &std::path::Path) -> Result<(), String> {

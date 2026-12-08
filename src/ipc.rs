@@ -73,6 +73,9 @@ pub enum Request {
     HudDiag {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
+        /// With it, the debug log from this event on instead of the diagnostics.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
     },
     CodexContext {
         report: crate::codex_context::Report,

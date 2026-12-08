@@ -2,8 +2,8 @@
 //! fixtures, how the parts are checked and put together, and the command line's polling.
 use aherald::{
     hud_diag::{
-        ANSWER_WAIT, Collect, DiagReply, MAX_ITEMS, MAX_PARTS, MAX_TEXT, POLL, Part, parse_part,
-        request_frame, summary, take,
+        ANSWER_WAIT, Collect, DiagReply, MAX_ITEMS, MAX_PARTS, MAX_TEXT, POLL, Part, log_page,
+        log_request_frame, log_text, parse_part, request_frame, summary, take, take_log,
     },
     hud_link::{Incoming, frame, parse_line},
     hud_shot::Failure,
@@ -48,7 +48,8 @@ fn the_hello_names_diagnostics() {
         Some(Incoming::Hello {
             shot: true,
             show: true,
-            diag: true
+            diag: true,
+            log: false
         })
     );
     let older = r#"{"hello":{"fw":"0.35.8","proto":[1],"w":800,"h":480,"caps":["shot","show"]}}"#;
@@ -57,7 +58,8 @@ fn the_hello_names_diagnostics() {
         Some(Incoming::Hello {
             shot: true,
             show: true,
-            diag: false
+            diag: false,
+            log: false
         })
     );
 }
@@ -210,8 +212,24 @@ fn the_command_line_says_why_there_is_no_answer() {
 #[test]
 fn the_ipc_request_and_answer_round_trip() {
     use aherald::ipc::{Request, Response, decode, encode};
-    let back: Request = decode(&encode(&Request::HudDiag { id: Some(4) }).unwrap()).unwrap();
-    assert!(matches!(back, Request::HudDiag { id: Some(4) }), "{back:?}");
+    let back: Request = decode(
+        &encode(&Request::HudDiag {
+            id: Some(4),
+            from: None,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            back,
+            Request::HudDiag {
+                id: Some(4),
+                from: None
+            }
+        ),
+        "{back:?}"
+    );
     let diag = json!({"power":[[1,2]],"system":{"fw":"0.36.0"}});
     let response = Response::HudDiag {
         diag: DiagReply::Done { diag: diag.clone() },
@@ -219,6 +237,132 @@ fn the_ipc_request_and_answer_round_trip() {
     let back: Response = decode(&encode(&response).unwrap()).unwrap();
     assert!(
         matches!(back, Response::HudDiag { diag: DiagReply::Done { diag: ref got } } if *got == diag),
+        "{back:?}"
+    );
+}
+
+// --- the debug log, page by page (AH-367) --------------------------------------------------------
+
+fn log_fixture(name: &str) -> String {
+    std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/hud/log")
+            .join(name),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_log_request_is_written_as_the_fixture() {
+    assert_eq!(log_request_frame(6, 0), log_fixture("request.txt"));
+    assert_eq!(
+        log_request_frame(7, 4_294_967_296),
+        frame(r#"{"log":{"id":7,"from":4294967296}}"#)
+    );
+}
+
+#[test]
+fn the_hello_names_the_log() {
+    let hello = r#"{"hello":{"fw":"0.36.0","proto":[1],"caps":["diag","log"]}}"#;
+    assert!(matches!(
+        parse_line(frame(hello).trim_end().as_bytes()),
+        Some(Incoming::Hello {
+            diag: true,
+            log: true,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_log_fixture_is_one_page() {
+    let mut collect = Collect::new(6);
+    let mut whole = None;
+    for line in log_fixture("reply.txt").lines() {
+        match parse_line(line.as_bytes()) {
+            Some(Incoming::Diag(part)) => whole = collect.take(part).or(whole),
+            other => panic!("not a log part: {other:?}"),
+        }
+    }
+    let page = log_page(&whole.unwrap().unwrap()).expect("a page");
+    assert_eq!((page.first, page.next, page.more), (1, 4, false));
+    assert_eq!(page.events.len(), 3);
+    assert_eq!(page.events[2][4], json!("poll: 204 in 120 ms"));
+}
+
+#[test]
+fn a_page_without_its_counts_or_with_odd_events_is_not_one() {
+    for bad in [
+        json!({"next":4,"more":false,"events":[]}),
+        json!({"first":1,"next":4,"events":[]}),
+        json!({"first":1,"next":4,"more":false}),
+        json!({"first":1,"next":4,"more":false,"events":[1]}),
+        json!({"first":1,"next":4,"more":false,"events":[[1,2,3]]}),
+    ] {
+        assert_eq!(log_page(&bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn the_command_line_reads_the_log_page_by_page() {
+    let page = |events: Value, next: u64, more: bool| DiagReply::Done {
+        diag: json!({"first": 1, "next": next, "more": more, "events": events}),
+    };
+    let mut answers = vec![
+        DiagReply::Started { id: 1 },
+        page(json!([[5, 0, 10, 1, "a"], [6, 0, 20, 1, "b"]]), 7, true),
+        DiagReply::Started { id: 2 },
+        page(json!([[7, 0, 30, 1, "c"]]), 8, false),
+    ]
+    .into_iter();
+    let mut asked = Vec::new();
+    let (events, next) = take_log(
+        |id, from| {
+            asked.push((id, from));
+            Ok(answers.next().unwrap())
+        },
+        |_| {},
+        5,
+    )
+    .unwrap();
+    assert_eq!(asked, [(None, 5), (Some(1), 5), (None, 7), (Some(2), 7)]);
+    assert_eq!(next, 8);
+    assert_eq!(
+        log_text(&events),
+        "[5,0,10,1,\"a\"]\n[6,0,20,1,\"b\"]\n[7,0,30,1,\"c\"]\n"
+    );
+}
+
+#[test]
+fn a_page_that_does_not_move_on_ends_the_log() {
+    let mut answers = vec![
+        DiagReply::Started { id: 1 },
+        DiagReply::Done {
+            diag: json!({"first": 1, "next": 5, "more": true, "events": []}),
+        },
+    ]
+    .into_iter();
+    let (events, next) = take_log(|_, _| Ok(answers.next().unwrap()), |_| {}, 5).unwrap();
+    assert!(events.is_empty());
+    assert_eq!(next, 5);
+}
+
+#[test]
+fn the_ipc_request_for_the_log_round_trips() {
+    use aherald::ipc::{Request, decode, encode};
+    let request = Request::HudDiag {
+        id: None,
+        from: Some(9),
+    };
+    let back: Request = decode(&encode(&request).unwrap()).unwrap();
+    assert!(
+        matches!(
+            back,
+            Request::HudDiag {
+                id: None,
+                from: Some(9)
+            }
+        ),
         "{back:?}"
     );
 }

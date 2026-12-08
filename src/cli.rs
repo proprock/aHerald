@@ -36,6 +36,8 @@ pub enum Operation {
     HudShow,
     /// `--hud-diag PATH` (AH-367).
     HudDiag,
+    /// `--hud-log PATH [--since N]` (AH-367).
+    HudLog,
     /// Internal: the resident process that a launcher started (`--resident-child SCOPE --config PATH`).
     ResidentChild,
     /// Internal: the process that shows one card (`--display-child --config PATH`, event on stdin).
@@ -115,6 +117,9 @@ pub struct Cli {
     pub show: Option<crate::hud_show::Show>,
     /// Where `--hud-diag` writes the HUD's diagnostics; `-` for standard output (AH-367).
     pub diag: Option<PathBuf>,
+    /// Where `--hud-log` writes the HUD's debug log, and the first event to read (AH-367).
+    pub log: Option<PathBuf>,
+    pub since: Option<u64>,
 }
 
 /// The text of `--help`, grouped by purpose. Every public flag appears here; the internal
@@ -901,6 +906,28 @@ mod tests {
             &["--hud-diag", "a.json", "--hud-screenshot", "a.png"],
             &["--hud-diag", "a.json", "--status"],
             &["--hud-diag", "a.json", "--resident"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// AH-367: `--hud-log` takes where to write and, with `--since`, where to start.
+    #[test]
+    fn hud_log_takes_a_path_and_a_start() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        let cli = parse(&["--hud-log", "night.jsonl"]).unwrap();
+        assert_eq!(cli.operation, Some(Operation::HudLog));
+        assert_eq!(cli.log, Some(PathBuf::from("night.jsonl")));
+        assert_eq!(cli.since, None);
+        let since = parse(&["--hud-log", "-", "--since", "120"]).unwrap();
+        assert_eq!(since.since, Some(120));
+        for bad in [
+            &["--hud-log"][..],
+            &["--hud-log", "a", "--since"],
+            &["--hud-log", "a", "--since", "-1"],
+            &["--since", "5"],
+            &["--hud-diag", "a.json", "--since", "5"],
+            &["--hud-log", "a", "--hud-diag", "b"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
