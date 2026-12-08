@@ -12,3 +12,5 @@
 tests/fixtures/hud/shot/*.txt text eol=lf
 tests/fixtures/hud/show/*.txt text eol=lf
 tests/fixtures/hud/networks/*.txt text eol=lf
+tests/fixtures/hud/diag/*.txt text eol=lf
+tests/fixtures/hud/log/*.txt text eol=lf

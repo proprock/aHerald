@@ -8,12 +8,15 @@ pub const PREFIX: &str = "AHUD1 ";
 pub const MAX_LINE: usize = 4096;
 
 /// What a device may send.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
-    /// Its `caps` name screenshots (`shot`, AH-347) and showing a page (`show`, AH-348).
+    /// Its `caps` name screenshots (`shot`, AH-347), showing a page (`show`, AH-348) and
+    /// diagnostics (`diag`, AH-367).
     Hello {
         shot: bool,
         show: bool,
+        diag: bool,
+        log: bool,
     },
     Provisioned {
         ok: bool,
@@ -22,6 +25,8 @@ pub enum Incoming {
     Shot(crate::hud_shot::Reply),
     /// The answer to a request to show a page.
     Shown(crate::hud_show::Shown),
+    /// A part of the answer to a request for diagnostics (AH-367).
+    Diag(crate::hud_diag::Part),
     /// The saved Wi-Fi networks (AH-356), never with a password.
     Networks(Vec<crate::hud_networks::Saved>),
     /// The answer to a request to forget a network (AH-356).
@@ -77,10 +82,16 @@ pub fn parse_line(line: &[u8]) -> Option<Incoming> {
         return Some(Incoming::Hello {
             shot: cap("shot"),
             show: cap("show"),
+            diag: cap("diag"),
+            log: cap("log"),
         });
     }
     if let Some(shown) = object.get("shown") {
         return crate::hud_show::parse_shown(shown).map(Incoming::Shown);
+    }
+    // The debug log's pages come as parts like the diagnostics' (AH-367).
+    if let Some(diag) = object.get("diag").or_else(|| object.get("log")) {
+        return crate::hud_diag::parse_part(diag).map(Incoming::Diag);
     }
     if let Some(shot) = object.get("shot") {
         return crate::hud_shot::parse_reply(shot).map(Incoming::Shot);

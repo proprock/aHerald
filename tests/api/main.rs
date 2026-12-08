@@ -17,6 +17,7 @@ mod codex_lifecycle;
 mod config_preview;
 mod demo;
 mod hud;
+mod hud_diag;
 mod hud_link;
 mod hud_networks;
 mod hud_provision;

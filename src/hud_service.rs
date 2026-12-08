@@ -5,6 +5,7 @@ use crate::{
     agent::Agent,
     events::Event,
     hud::{Labels, Model, Snapshot},
+    hud_diag::{self, Collect, DiagReply},
     hud_link::{Incoming, Lines, heartbeat_frame, parse_line, snapshot_frame},
     hud_relay::{POLL_INTERVAL, POLL_TIMEOUT, Relay, Upstream, poll},
     hud_shot::{Capture, Failure, MIN_INTERVAL, Progress, ShotReply, request_frame},
@@ -81,6 +82,9 @@ struct ShotSlot {
     capable: Option<bool>,
     /// The same for showing a page (AH-348).
     show_capable: Option<bool>,
+    /// The same for diagnostics and for the debug log (AH-367).
+    diag_capable: Option<bool>,
+    log_capable: Option<bool>,
     last_id: u32,
     last_start: Option<Instant>,
     /// When the screenshot in flight was asked again after `no_frame`, not before (AH-349).
@@ -90,6 +94,20 @@ struct ShotSlot {
     state: ShotState,
     /// The request to show a page in flight or last finished (AH-348).
     show: ShowState,
+    /// The request for diagnostics in flight or last finished (AH-367).
+    diag: DiagState,
+}
+
+#[derive(Default)]
+enum DiagState {
+    #[default]
+    Idle,
+    /// Asked for; the worker has not sent the request yet. With a first event, the debug log's.
+    Wanted(u32, Instant, Option<u64>),
+    /// Sent; its parts are being put together.
+    Waiting(Collect, Instant),
+    /// Done or failed, until collected.
+    Finished(u32, hud_diag::Progress),
 }
 
 #[derive(Default)]
@@ -355,6 +373,70 @@ impl Hub {
         }
     }
 
+    /// Asks the device on the cable for its diagnostics (AH-367); never blocks on I/O.
+    pub fn start_diag(&self) -> Result<u32, Failure> {
+        self.start_request(None)
+    }
+
+    /// Asks the device on the cable for its debug log from event `from` on (AH-367).
+    pub fn start_log(&self, from: u64) -> Result<u32, Failure> {
+        self.start_request(Some(from))
+    }
+
+    fn start_request(&self, log_from: Option<u64>) -> Result<u32, Failure> {
+        if self.paused() {
+            return Err(Failure::Off);
+        }
+        if !self.shared.has_port {
+            return Err(Failure::NoPort);
+        }
+        let id = {
+            let mut slot = lock(&self.shared.shot);
+            if !slot.open {
+                return Err(Failure::NoDevice);
+            }
+            let capable = if log_from.is_some() {
+                slot.log_capable
+            } else {
+                slot.diag_capable
+            };
+            if capable == Some(false) {
+                return Err(Failure::TooOld);
+            }
+            if matches!(slot.diag, DiagState::Wanted(..) | DiagState::Waiting(..)) {
+                return Err(Failure::Busy);
+            }
+            slot.last_id = slot.last_id.wrapping_add(1).max(1);
+            slot.diag = DiagState::Wanted(slot.last_id, Instant::now(), log_from);
+            slot.last_id
+        };
+        self.shared.wake();
+        Ok(id)
+    }
+
+    /// Where the request for diagnostics `id` stands; a finished one is handed over once.
+    pub fn diag(&self, id: u32) -> hud_diag::Progress {
+        use hud_diag::Progress as Diag;
+        let mut slot = lock(&self.shared.shot);
+        let waiting = match &slot.diag {
+            DiagState::Wanted(wanted, since, _) if *wanted == id => Some(*since),
+            DiagState::Waiting(collect, since) if collect.id() == id => Some(*since),
+            DiagState::Finished(finished, _) if *finished == id => None,
+            _ => return Diag::Failed(Failure::Lost),
+        };
+        match waiting {
+            Some(since) if since.elapsed() <= hud_diag::ANSWER_WAIT => Diag::Pending,
+            Some(_) => {
+                slot.diag = DiagState::Idle;
+                Diag::Failed(Failure::Timeout)
+            }
+            None => match std::mem::take(&mut slot.diag) {
+                DiagState::Finished(_, progress) => progress,
+                _ => Diag::Failed(Failure::Lost),
+            },
+        }
+    }
+
     /// Where the screenshot `id` stands; a finished one is handed over once.
     pub fn shot(&self, id: u32) -> Progress {
         let mut slot = lock(&self.shared.shot);
@@ -401,9 +483,19 @@ impl Shared {
         slot.opened = open.then(Instant::now);
         slot.capable = None;
         slot.show_capable = None;
+        slot.diag_capable = None;
+        slot.log_capable = None;
         if !open {
             if let ShowState::Wanted(id, ..) | ShowState::Waiting(id, _) = slot.show {
                 slot.show = ShowState::Finished(id, hud_show::Progress::Failed(Failure::Lost));
+            }
+            let diag = match &slot.diag {
+                DiagState::Wanted(id, ..) => Some(*id),
+                DiagState::Waiting(collect, _) => Some(collect.id()),
+                _ => None,
+            };
+            if let Some(id) = diag {
+                slot.diag = DiagState::Finished(id, hud_diag::Progress::Failed(Failure::Lost));
             }
             let id = match &slot.state {
                 ShotState::Wanted(id, _) => Some(*id),
@@ -460,10 +552,12 @@ impl Shared {
             ShowState::Wanted(..) => hello_due(slot.show_capable),
             _ => None,
         };
-        match (shot, show) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        let diag = match slot.diag {
+            DiagState::Wanted(_, _, None) => hello_due(slot.diag_capable),
+            DiagState::Wanted(_, _, Some(_)) => hello_due(slot.log_capable),
+            _ => None,
+        };
+        [shot, show, diag].into_iter().flatten().min()
     }
 
     /// The request to show a page to send now; it then counts as sent.
@@ -485,15 +579,64 @@ impl Shared {
         }
     }
 
+    /// The id of a request for diagnostics to send now; it then counts as sent.
+    fn diag_to_send(&self) -> Option<String> {
+        let mut slot = lock(&self.shot);
+        let capable = match slot.diag {
+            DiagState::Wanted(_, _, None) => slot.diag_capable,
+            DiagState::Wanted(_, _, Some(_)) => slot.log_capable,
+            _ => return None,
+        };
+        if !slot.may_send(capable, Instant::now()) {
+            return None;
+        }
+        match std::mem::take(&mut slot.diag) {
+            DiagState::Wanted(id, since, from) => {
+                slot.diag = DiagState::Waiting(Collect::new(id), since);
+                Some(match from {
+                    Some(from) => hud_diag::log_request_frame(id, from),
+                    None => hud_diag::request_frame(id),
+                })
+            }
+            other => {
+                slot.diag = other;
+                None
+            }
+        }
+    }
+
     /// Takes a line the device sent: a hello, a part of a screenshot reply or the answer to a
     /// request to show a page.
     fn take_line(&self, incoming: Option<Incoming>) -> bool {
         match incoming {
-            Some(Incoming::Hello { shot, show }) => {
+            Some(Incoming::Hello {
+                shot,
+                show,
+                diag,
+                log,
+            }) => {
                 let mut slot = lock(&self.shot);
                 slot.capable = Some(shot);
                 slot.show_capable = Some(show);
+                slot.diag_capable = Some(diag);
+                slot.log_capable = Some(log);
                 true
+            }
+            Some(Incoming::Diag(part)) => {
+                let mut slot = lock(&self.shot);
+                if let DiagState::Waiting(collect, _) = &mut slot.diag {
+                    let id = collect.id();
+                    match collect.take(part) {
+                        Some(Ok(whole)) => {
+                            slot.diag = DiagState::Finished(id, hud_diag::Progress::Done(whole))
+                        }
+                        Some(Err(failure)) => {
+                            slot.diag = DiagState::Finished(id, hud_diag::Progress::Failed(failure))
+                        }
+                        None => {}
+                    }
+                }
+                false
             }
             Some(Incoming::Shown(shown)) => {
                 self.take_shown(shown);
@@ -655,6 +798,12 @@ fn work(shared: &Shared, settings: Settings) {
             && open
                 .write_all(show.request_frame(id).as_bytes(), WRITE_LIMIT)
                 .is_err()
+        {
+            port = None;
+            continue;
+        }
+        if let Some(request) = shared.diag_to_send()
+            && open.write_all(request.as_bytes(), WRITE_LIMIT).is_err()
         {
             port = None;
             continue;
@@ -863,6 +1012,24 @@ pub fn shot_reply(id: Option<u32>) -> ShotReply {
             Err(failure) => ShotReply::Failed { failure },
         },
         Some(id) => ShotReply::from_progress(hub.shot(id)),
+    }
+}
+
+/// The resident's answer to `--hud-diag` (AH-367): without `id` starts a request, with it asks
+/// about it.
+pub fn diag_reply(id: Option<u32>, from: Option<u64>) -> DiagReply {
+    let guard = running();
+    let Some(hub) = guard.as_ref() else {
+        return DiagReply::Failed {
+            failure: Failure::Off,
+        };
+    };
+    match id {
+        None => match from.map_or_else(|| hub.start_diag(), |from| hub.start_log(from)) {
+            Ok(id) => DiagReply::Started { id },
+            Err(failure) => DiagReply::Failed { failure },
+        },
+        Some(id) => DiagReply::from_progress(hub.diag(id)),
     }
 }
 

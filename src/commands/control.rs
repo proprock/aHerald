@@ -313,6 +313,79 @@ pub fn hud_show(cli: &Cli) -> Result<(), String> {
     }
 }
 
+/// `--hud-diag PATH`: the running resident, which holds the serial port, asks the HUD for its
+/// diagnostics (AH-367); this process polls for them and writes them as JSON.
+pub fn hud_diag(cli: &Cli) -> Result<(), String> {
+    use aherald::ipc::{Request, Response};
+    use std::io::Write;
+    config_path(cli)?;
+    let path = cli
+        .diag
+        .clone()
+        .ok_or("--hud-diag requires a file path or -")?;
+    let scope = aherald::local::Scope::current("resident")?;
+    let diag = aherald::hud_diag::take(
+        |id| match ask_resident(&scope, &Request::HudDiag { id, from: None }, "--hud-diag")? {
+            Response::HudDiag { diag } => Ok(diag),
+            _ => Err(too_old("--hud-diag")),
+        },
+        std::thread::sleep,
+    )?;
+    let text = aherald::hud_diag::to_text(&diag);
+    let summary = aherald::hud_diag::summary(&diag);
+    if path.as_os_str() == "-" {
+        let mut out = std::io::stdout();
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|e| format!("cannot write the diagnostics: {e}"))?;
+        eprintln!("aHerald: HUD diagnostics, {summary}");
+    } else {
+        aherald::hud_diag::save(&diag, &path)?;
+        eprintln!(
+            "aHerald: HUD diagnostics written to {} ({summary})",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// `--hud-log PATH [--since N]`: the HUD's debug log, page by page (AH-367).
+pub fn hud_log(cli: &Cli) -> Result<(), String> {
+    use aherald::ipc::{Request, Response};
+    use std::io::Write;
+    config_path(cli)?;
+    let path = cli
+        .log
+        .clone()
+        .ok_or("--hud-log requires a file path or -")?;
+    let scope = aherald::local::Scope::current("resident")?;
+    let (events, next) = aherald::hud_diag::take_log(
+        |id, from| {
+            let from = id.is_none().then_some(from);
+            match ask_resident(&scope, &Request::HudDiag { id, from }, "--hud-log")? {
+                Response::HudDiag { diag } => Ok(diag),
+                _ => Err(too_old("--hud-log")),
+            }
+        },
+        std::thread::sleep,
+        cli.since.unwrap_or(0),
+    )?;
+    let text = aherald::hud_diag::log_text(&events);
+    if path.as_os_str() == "-" {
+        let mut out = std::io::stdout();
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|e| format!("cannot write the log: {e}"))?;
+    } else {
+        aherald::hud_diag::save_text(&text, &path)?;
+    }
+    eprintln!(
+        "aHerald: HUD debug log, {} events; next time --since {next}",
+        events.len()
+    );
+    Ok(())
+}
+
 fn screenshot(scope: &aherald::local::Scope, path: &std::path::Path) -> Result<(), String> {
     use aherald::ipc::{Request, Response};
     let ask = |id| match ask_resident(scope, &Request::HudShot { id }, "--hud-screenshot")? {
