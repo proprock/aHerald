@@ -58,6 +58,18 @@ fn every_protocol_page_is_accepted_and_others_are_refused() {
 }
 
 #[test]
+fn the_usage_page_is_called_usage() {
+    // The quota page is USAGE on the device's Home, as Claude Code's `/usage` (AH-368,
+    // aHerald-hud HUD-062): the command line and the wire call it `usage`, not `quota`.
+    let usage = Show::new("usage", None, None).unwrap();
+    assert_eq!(
+        usage.request_frame(5),
+        frame(r#"{"show":{"id":5,"page":"usage"}}"#)
+    );
+    assert!(Show::new("quota", None, None).is_err());
+}
+
+#[test]
 fn the_about_page_can_be_asked_for() {
     // The firmware's About page (aHerald-hud HUD-023), opened from its Home tile (AH-351).
     let about = Show::new("about", None, None).unwrap();
@@ -194,12 +206,12 @@ fn the_command_line_says_why_the_page_does_not_show() {
 fn the_ipc_request_and_answer_round_trip() {
     use aherald::ipc::{Request, Response, decode, encode};
     let request = Request::HudShow {
-        show: Some(Show::new("quota", Some("0"), Some("landscape")).unwrap()),
+        show: Some(Show::new("usage", Some("0"), Some("landscape")).unwrap()),
         id: None,
     };
     let back: Request = decode(&encode(&request).unwrap()).unwrap();
     assert!(
-        matches!(back, Request::HudShow { show: Some(ref s), id: None } if s.page.as_deref() == Some("quota")),
+        matches!(back, Request::HudShow { show: Some(ref s), id: None } if s.page.as_deref() == Some("usage")),
         "{back:?}"
     );
     let response = Response::HudShow {

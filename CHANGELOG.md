@@ -17,6 +17,12 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
   as one JSON file; `aherald --hud-log PATH [--since N]` reads its debug log of events page by page
   as JSON Lines. Needs aHerald-hud firmware with HUD-059 (AH-367).
 
+### Changed
+
+- `aherald --hud-show usage` names the HUD's quota page, as its Home tile USAGE and Claude Code's
+  `/usage` do; `quota` is no longer accepted. Firmware before aHerald-hud HUD-062 ignores the page
+  (AH-368).
+
 ## [0.28.5] - 2026-12-07
 
 ### Added

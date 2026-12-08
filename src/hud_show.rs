@@ -10,7 +10,7 @@ pub const PAGES: [&str; 9] = [
     "home",
     "dashboard",
     "agent",
-    "quota",
+    "usage",
     "sessions",
     "clock",
     "weather",
