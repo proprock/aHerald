@@ -11,6 +11,12 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Added
+- `aherald --hud-diag PATH` asks the HUD device on the serial cable for its diagnostics: system,
+  battery, link, its log of problems and a power log of five-minute rows over the last day, written
+  as one JSON file; `aherald --hud-log PATH [--since N]` reads its debug log of events page by page
+  as JSON Lines. Needs aHerald-hud firmware with HUD-059 (AH-367).
+
 ### Changed
 
 - `aherald --hud-show usage` names the HUD's quota page, as its Home tile USAGE and Claude Code's

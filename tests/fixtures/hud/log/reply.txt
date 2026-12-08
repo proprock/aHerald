@@ -1,0 +1,2 @@
+AHUD1 6f7b1498 {"log":{"id":6,"part":0,"of":2,"first":1,"next":4,"more":false,"events":[[1,1796713000,1200,3,"start: power_on"],[2,1796713010,11000,3,"wifi joined: -74 dBm after 3 s"]]}}
+AHUD1 418f1d1e {"log":{"id":6,"part":1,"of":2,"events":[[3,1796713070,71000,3,"poll: 204 in 120 ms"]]}}

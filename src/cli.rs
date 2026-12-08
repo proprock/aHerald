@@ -34,6 +34,10 @@ pub enum Operation {
     HudScreenshot,
     /// `--hud-show`, with `--hud-screenshot` afterwards when given too.
     HudShow,
+    /// `--hud-diag PATH` (AH-367).
+    HudDiag,
+    /// `--hud-log PATH [--since N]` (AH-367).
+    HudLog,
     /// Internal: the resident process that a launcher started (`--resident-child SCOPE --config PATH`).
     ResidentChild,
     /// Internal: the process that shows one card (`--display-child --config PATH`, event on stdin).
@@ -111,6 +115,11 @@ pub struct Cli {
     pub forget_ssid: Option<String>,
     /// What `--hud-show` asks the HUD to show (AH-348).
     pub show: Option<crate::hud_show::Show>,
+    /// Where `--hud-diag` writes the HUD's diagnostics; `-` for standard output (AH-367).
+    pub diag: Option<PathBuf>,
+    /// Where `--hud-log` writes the HUD's debug log, and the first event to read (AH-367).
+    pub log: Option<PathBuf>,
+    pub since: Option<u64>,
 }
 
 /// The text of `--help`, grouped by purpose. Every public flag appears here; the internal
@@ -151,6 +160,12 @@ pub fn help() -> &'static str {
         "                                  Make the HUD device on the serial cable show PAGE (or current),\n",
         "                                  in view N, held in one orientation or turning with the device;\n",
         "                                  with --hud-screenshot, take the screenshot once it shows.\n",
+        "  --hud-diag PATH                 Ask the HUD device on the serial cable, through the running\n",
+        "                                  resident, for its diagnostics (system, battery, link, problems\n",
+        "                                  and its power log) and write them to PATH as JSON (- for stdout).\n",
+        "  --hud-log PATH [--since N]      Ask the HUD device on the serial cable for its debug log, page\n",
+        "                                  by page, from event N on (all it keeps without --since), and\n",
+        "                                  write it to PATH as JSON Lines (- for stdout).\n",
         "  --demo [SECONDS]                Loop a configuration preview (3-second pauses); exit through its\n",
         "                                  tray. Takes no mode flag.\n",
         "\n",
@@ -358,6 +373,28 @@ impl Cli {
                     let path = args.next().ok_or("--hud-screenshot requires a file path")?;
                     cli.screenshot = Some(PathBuf::from(path));
                 }
+                "--hud-diag" => {
+                    if cli.operation.replace(Operation::HudDiag).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-diag requires a file path or -")?;
+                    cli.diag = Some(PathBuf::from(path));
+                }
+                "--hud-log" => {
+                    if cli.operation.replace(Operation::HudLog).is_some() {
+                        return Err("conflicting explicit operations".into());
+                    }
+                    let path = args.next().ok_or("--hud-log requires a file path or -")?;
+                    cli.log = Some(PathBuf::from(path));
+                }
+                "--since" => {
+                    let value = args.next().ok_or("--since requires a number")?;
+                    cli.since = Some(
+                        value
+                            .parse()
+                            .map_err(|_| "--since expects a whole number from 0")?,
+                    );
+                }
                 "--hud-forget-wifi" => {
                     if cli.operation.replace(Operation::HudForgetWifi).is_some() {
                         return Err("conflicting explicit operations".into());
@@ -503,6 +540,8 @@ impl Cli {
                     | Operation::HudForgetWifi
                     | Operation::HudScreenshot
                     | Operation::HudShow
+                    | Operation::HudDiag
+                    | Operation::HudLog
             )
         ) && cli.mode.is_some()
         {
@@ -541,6 +580,9 @@ impl Cli {
                 || cli.apply)
         {
             return Err("--raw-output only accepts --harness".into());
+        }
+        if cli.since.is_some() && cli.operation != Some(Operation::HudLog) {
+            return Err("--since is only valid with --hud-log".into());
         }
         if (show_view.is_some() || show_orientation.is_some()) && show_page.is_none() {
             return Err("--view and --orientation are only valid with --hud-show".into());
@@ -723,6 +765,9 @@ mod tests {
         ("--hud-forget-wifi", &["--hud-forget-wifi", "Home"]),
         ("--hud-screenshot", &["--hud-screenshot", "shot.png"]),
         ("--hud-show", &["--hud-show", "weather"]),
+        ("--hud-diag", &["--hud-diag", "diag.json"]),
+        ("--hud-log", &["--hud-log", "log.jsonl"]),
+        ("--since", &["--hud-log", "log.jsonl", "--since", "5"]),
         ("--view", &["--hud-show", "clock", "--view", "1"]),
         (
             "--orientation",
@@ -866,6 +911,50 @@ mod tests {
         assert!(parse(&["--hud-forget-wifi"]).is_err());
         assert!(parse(&["--hud-networks", "--hud-forget-wifi", "Home"]).is_err());
         assert!(parse(&["--hud-networks", "--resident"]).is_err());
+    }
+
+    /// AH-367: `--hud-diag` takes where to write, and nothing else goes with it.
+    #[test]
+    fn hud_diag_takes_a_path() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        let cli = parse(&["--hud-diag", "night.json"]).unwrap();
+        assert_eq!(cli.operation, Some(Operation::HudDiag));
+        assert_eq!(cli.diag, Some(PathBuf::from("night.json")));
+        assert_eq!(
+            parse(&["--hud-diag", "-"]).unwrap().diag,
+            Some(PathBuf::from("-"))
+        );
+        for bad in [
+            &["--hud-diag"][..],
+            &["--hud-diag", "a.json", "--hud-show", "home"],
+            &["--hud-diag", "a.json", "--hud-screenshot", "a.png"],
+            &["--hud-diag", "a.json", "--status"],
+            &["--hud-diag", "a.json", "--resident"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// AH-367: `--hud-log` takes where to write and, with `--since`, where to start.
+    #[test]
+    fn hud_log_takes_a_path_and_a_start() {
+        let parse = |line: &[&str]| Cli::parse(line.iter().map(|arg| (*arg).to_owned()));
+        let cli = parse(&["--hud-log", "night.jsonl"]).unwrap();
+        assert_eq!(cli.operation, Some(Operation::HudLog));
+        assert_eq!(cli.log, Some(PathBuf::from("night.jsonl")));
+        assert_eq!(cli.since, None);
+        let since = parse(&["--hud-log", "-", "--since", "120"]).unwrap();
+        assert_eq!(since.since, Some(120));
+        for bad in [
+            &["--hud-log"][..],
+            &["--hud-log", "a", "--since"],
+            &["--hud-log", "a", "--since", "-1"],
+            &["--since", "5"],
+            &["--hud-diag", "a.json", "--since", "5"],
+            &["--hud-log", "a", "--hud-diag", "b"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     /// AH-348: `--hud-show` checks its values before anything is sent, and chains a screenshot.
