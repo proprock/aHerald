@@ -1077,6 +1077,12 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
 
+- [ ] **AH-371 — The HUD's stack in its diagnostics.** Asked by the owner on 2026-12-09 with
+  aHerald-hud's HUD-071. `docs/hud-protocol.md` lists `stack_used` and `stack_size` in the
+  diagnostics' `system` section; the host reads no field inside a section, so `src/` and the
+  fixtures stay as they are. Remaining: the firmware sends both, and `aherald --hud-diag` with that
+  firmware on the cable writes them; recorded with the versions. Depends on nothing.
+
 - [ ] **AH-369 — `--hud-diag` against firmware before HUD-059 (left from AH-367).** Depends on
   nothing. Acceptance: with aHerald-hud 0.35.8 or older on the cable, `aherald --hud-diag diag.json`
   says at once that the firmware is too old (its hello offers no `diag`), with no wait; recorded

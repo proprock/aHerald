@@ -205,7 +205,8 @@ data. Like the screenshot it exists only on the serial link and needs `"diag"` i
 - The firmware's sections (HUD-059):
   - `system`: `fw`, `reset` (why it last started: `power_on`, `software`, `panic`, `watchdog`,
     `deep_sleep`, `brownout`, `other`), `uptime_s`, `heap_k`, `heap_min_k`, `psram_k`,
-    `refreshes_full`, `refreshes_partial` (since boot).
+    `stack_used` and `stack_size` (the display task's stack, the most used since boot and its
+    size, bytes; firmware from HUD-071, AH-371), `refreshes_full`, `refreshes_partial` (since boot).
   - `battery`: `percent`, `mv`, `ma` (the fuel gauge's average current, negative while it
     discharges), `external` (on the cable), `charging` (on the cable and eco charge lets it
     charge; false on battery, firmware from HUD-064), `run` (the last run on battery, as About
