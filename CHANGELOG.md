@@ -11,6 +11,18 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.30.6] - 2026-12-09
+
+### Fixed
+- The desk HUD gets its data about a second after its cable is plugged in: a serial port that does
+  not exist is tried again every second, not only at the next agent event, which left a Sticky
+  plugged in on a quiet host waiting up to a minute or more (AH-373).
+
+### Documentation
+- `docs/hud-protocol.md`: the HUD says hello every second on the cable until its data comes over
+  it (aHerald-hud 0.42.12, AH-372), and its diagnostics carry `stack_used` and `stack_size`
+  (AH-371). aHerald answers both as before.
+
 ## [0.30.5] - 2026-12-08
 
 ### Added
@@ -706,7 +718,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.30.5...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.30.6...HEAD
+[0.30.6]: https://github.com/proprock/aHerald/compare/v0.30.5...v0.30.6
 [0.30.5]: https://github.com/proprock/aHerald/compare/v0.28.5...v0.30.5
 [0.28.5]: https://github.com/proprock/aHerald/compare/v0.27.3...v0.28.5
 [0.27.3]: https://github.com/proprock/aHerald/compare/v0.21.0...v0.27.3
