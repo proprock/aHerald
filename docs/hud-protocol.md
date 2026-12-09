@@ -207,8 +207,9 @@ data. Like the screenshot it exists only on the serial link and needs `"diag"` i
     `deep_sleep`, `brownout`, `other`), `uptime_s`, `heap_k`, `heap_min_k`, `psram_k`,
     `refreshes_full`, `refreshes_partial` (since boot).
   - `battery`: `percent`, `mv`, `ma` (the fuel gauge's average current, negative while it
-    discharges), `external` (on the cable), `charging` (eco charge lets it charge), `run` (the last
-    run on battery, as About shows it).
+    discharges), `external` (on the cable), `charging` (on the cable and eco charge lets it
+    charge; false on battery, firmware from HUD-064), `run` (the last run on battery, as About
+    shows it).
   - `link`: `link` (`usb`, `wifi` or `none`), `token` (whether one is set, never its value), `rssi`
     (dBm while joined, else `null`), `poll_age_s` (since the last poll aHerald answered, else `null`).
   - `problems`: `[time, text]` for each problem kept, oldest first; `time` is Unix seconds, 0 while
@@ -217,8 +218,8 @@ data. Like the screenshot it exists only on the serial link and needs `"diag"` i
   - `power_fields` names the columns of `power`; `power` holds one row of whole numbers for each
     period of about 5 minutes, oldest first, kept through deep sleep and restarts other than a power
     loss: `t` (Unix seconds at its end, 0 unknown), `up` (seconds since that boot), `flags` (1 on the
-    cable, 2 charging allowed, 4 Wi-Fi joined, 8 the first row after a start, 16 the last before
-    deep sleep), `ma` and `mah` (average current and remaining capacity from the gauge), `mv`, `pct`,
+    cable, 2 on the cable with charging allowed, 4 Wi-Fi joined, 8 the first row after a start, 16
+    the last before deep sleep), `ma` and `mah` (average current and remaining capacity from the gauge), `mv`, `pct`,
     `still` (% of the period lying still), `held` (% with the CPU held awake for a refresh or a
     beep), `wakes` (times the display loop woke), `full` and `partial` (refreshes), `polls` and
     `failed` (answered and failed polls), `touch` (touch interrupts), `rssi` (dBm, 0 not joined).
