@@ -1077,6 +1077,17 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
 
+- [ ] **AH-373 — Open the HUD's serial port soon after it appears.** Found on 2026-12-09 with
+  aHerald-hud 0.42.12: the cable came, the device said hello every second, but the resident opened
+  the port 22 s and once about a minute later: a port that does not exist is tried again only at
+  the next change (a snapshot, a session), not on a timer. Agreed by the owner on 2026-12-09.
+  - While the port does not exist, try to open it every second (`Settings::retry`, 5 s before);
+    a port that exists but fails keeps being reported once and tried at the next change.
+  - Depends on nothing.
+  Acceptance: a test with a pseudo-terminal whose path appears after the hub started and nothing
+  changes: the snapshot arrives within seconds; the full checks. Hand check: with the resident
+  running, plug the Sticky in: data on the panel within about 2 s of the port appearing.
+
 - [ ] **AH-372 — The HUD says hello again on a heartbeat without data.** Found on 2026-12-09:
   the cable woke the Sticky from deep sleep, its boot hello went out before aHerald opened the
   port, and the HUD showed `WAITING FOR AHERALD` with the USB icon until the next `rev` change
