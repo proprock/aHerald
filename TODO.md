@@ -1077,6 +1077,16 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
 
+- [ ] **AH-372 — The HUD says hello again on a heartbeat without data.** Found on 2026-12-09:
+  the cable woke the Sticky from deep sleep, its boot hello went out before aHerald opened the
+  port, and the HUD showed `WAITING FOR AHERALD` with the USB icon until the next `rev` change
+  (70 s that time, unbounded on a quiet host), as heartbeats kept the 60 s hello from going out.
+  Agreed by the owner on 2026-12-09: the device also says hello on a heartbeat while its data did
+  not come over the cable, at most once every 20 s; `docs/hud-protocol.md` says so. The host
+  already answers any hello with the snapshot, so `src/` stays as it is. Remaining: aHerald-hud
+  HUD-073 sends it, and a hand check (wake by the cable, data within one heartbeat). Depends on
+  nothing.
+
 - [ ] **AH-371 — The HUD's stack in its diagnostics.** Asked by the owner on 2026-12-09 with
   aHerald-hud's HUD-071. `docs/hud-protocol.md` lists `stack_used` and `stack_size` in the
   diagnostics' `system` section; the host reads no field inside a section, so `src/` and the
