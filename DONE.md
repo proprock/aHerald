@@ -3,6 +3,13 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-371 — The HUD's stack in its diagnostics.** Asked by the owner on 2026-12-09 with
+  aHerald-hud HUD-071. `docs/hud-protocol.md` lists `stack_used` and `stack_size` in the
+  diagnostics' `system` section (PR #233); the host reads no field inside a section, so `src/` and
+  the fixtures stay as they are. Checked by hand on 2026-12-09 on Linux over USB, the live aHerald
+  resident with aHerald-hud `0.37.9+0ed4a97` (aHerald-hud PR #72): `aherald --hud-diag` wrote
+  `"stack_used": 3056, "stack_size": 16384`.
+
 - [x] **AH-368 — `--hud-show usage` names the HUD's quota page.** Depends on nothing;
   aHerald-hud HUD-062 answers it.
   Asked by the owner on 2026-12-08: the HUD's Home calls the quota page USAGE, as Claude Code's
