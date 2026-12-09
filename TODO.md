@@ -1077,27 +1077,10 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
 
-- [ ] **AH-373 — Open the HUD's serial port soon after it appears.** Found on 2026-12-09 with
-  aHerald-hud 0.42.12: the cable came, the device said hello every second, but the resident opened
-  the port 22 s and once about a minute later: a port that does not exist is tried again only at
-  the next change (a snapshot, a session), not on a timer. Agreed by the owner on 2026-12-09.
-  - While the port does not exist, try to open it every second (`Settings::retry`, 5 s before);
-    a port that exists but fails keeps being reported once and tried at the next change.
-  - Depends on nothing.
-  Acceptance: a test with a pseudo-terminal whose path appears after the hub started and nothing
-  changes: the snapshot arrives within seconds; the full checks. Hand check: with the resident
-  running, plug the Sticky in: data on the panel within about 2 s of the port appearing.
-
-- [ ] **AH-372 — The HUD says hello again on a heartbeat without data.** Found on 2026-12-09:
-  the cable woke the Sticky from deep sleep, its boot hello went out before aHerald opened the
-  port, and the HUD showed `WAITING FOR AHERALD` with the USB icon until the next `rev` change
-  (70 s that time, unbounded on a quiet host), as heartbeats kept the 60 s hello from going out.
-  Agreed by the owner on 2026-12-09: the device also says hello every second while it is on the
-  cable and its data did not come over it (aHerald-hud HUD-074; HUD-073 first did it on a
-  heartbeat, at most every 20 s); `docs/hud-protocol.md` says so. The host
-  already answers any hello with the snapshot, so `src/` stays as it is. Remaining: aHerald-hud
-  HUD-074 sends it, and a hand check (wake by the cable, data within a few seconds). Depends on
-  nothing.
+- [ ] **AH-374 — The HUD's data soon after its cable is plugged in (left from AH-373).** Depends on
+  nothing. Acceptance: with aHerald 0.30.6 resident on Linux and aHerald-hud 0.42.12, plug the
+  Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 2 s of
+  the port appearing (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
 
 - [ ] **AH-369 — `--hud-diag` against firmware before HUD-059 (left from AH-367).** Depends on
   nothing. Acceptance: with aHerald-hud 0.35.8 or older on the cable, `aherald --hud-diag diag.json`

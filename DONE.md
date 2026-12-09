@@ -3,6 +3,20 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-373 — Open the HUD's serial port soon after it appears.** Found on 2026-12-09 with
+  aHerald-hud 0.42.12 (the port opened 22 s and about a minute after the cable came). PR #236: a
+  port that does not exist is tried every second (`Settings::retry` 5 s → 1 s); one that exists but
+  fails still waits for the next change and is reported once; `docs/configuration.md`. Test
+  `a_port_that_appears_later_is_opened_without_a_change` (pseudo-terminal) red, then green. Ran
+  locally on Linux: `cargo fmt --check`, `cargo clippy -D warnings`, 1311 tests passed, doc tests;
+  `xvfb-run` not installed here, so `remote_listener` under it ran in CI only. CI passed on
+  Windows, macOS and Linux. The hand check is AH-374.
+- [x] **AH-372 — The HUD says hello again on a heartbeat without data.** `docs/hud-protocol.md`
+  (PRs #234, #235): every second on the cable until its data comes over it, as aHerald-hud 0.42.12
+  (HUD-073, HUD-074) sends it. Checked by hand on 2026-12-09 (Linux, aHerald 0.30.5 resident,
+  aHerald-hud `0.37.9+5c3c105`): after a wake by the cable the data came as soon as aHerald opened
+  the port; the wait before that was AH-373.
+
 - [x] **AH-371 — The HUD's stack in its diagnostics.** Asked by the owner on 2026-12-09 with
   aHerald-hud HUD-071. `docs/hud-protocol.md` lists `stack_used` and `stack_size` in the
   diagnostics' `system` section (PR #233); the host reads no field inside a section, so `src/` and
