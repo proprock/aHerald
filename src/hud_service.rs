@@ -45,7 +45,8 @@ pub struct Settings {
     pub serial_port: Option<String>,
     pub labels: Labels,
     pub heartbeat: Duration,
-    /// How soon a port that failed to open is tried again, at the next change after it.
+    /// How soon a port that failed to open is tried again: after it on a timer while the port does
+    /// not exist (AH-373), else at the next change after it.
     pub retry: Duration,
     pub names: Names,
     /// Shows a problem the user must fix (a port that cannot be opened).
@@ -770,8 +771,11 @@ fn work(shared: &Shared, settings: Settings) {
                             Err(text),
                         );
                     }
-                    // Try again at the next change, not on a timer.
-                    waker.wait(None);
+                    // A port that does not exist is a device not plugged in yet: try again after
+                    // `retry`, so data reaches it soon after the cable comes (AH-373). One that
+                    // fails otherwise waits for the next change.
+                    let absent = error.kind() == std::io::ErrorKind::NotFound;
+                    waker.wait(absent.then_some(settings.retry));
                 }
             }
             continue;
@@ -921,7 +925,9 @@ pub fn start(config: &crate::config::Config) {
             session_name: hud.include_session_name,
         },
         heartbeat: HEARTBEAT,
-        retry: Duration::from_secs(5),
+        // A port that does not exist is tried this often (AH-373): opening an absent path costs
+        // next to nothing, and the device gets its data within about a second of plugging in.
+        retry: Duration::from_secs(1),
         names,
         notice: Box::new(crate::notice::post),
         upstream,
