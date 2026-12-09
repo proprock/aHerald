@@ -11,6 +11,12 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+### Fixed
+- A new event sounds at once on Windows and macOS while the usage card is open, instead of after
+  it closes. On macOS an event whose card is hidden because its session has focus, but whose sound
+  is not, now sounds when no other card is visible. On Windows an Apply + Test sample no longer
+  plays (and restarts on each redraw) while notifications are paused. All three systems now share one rule for which sounds start (AH-311).
+
 ## [0.30.6] - 2026-12-09
 
 ### Fixed
