@@ -243,6 +243,30 @@ fn an_absent_port_is_not_reported_and_never_blocks() {
     assert!(notices.is_empty(), "{notices:?}");
 }
 
+/// AH-373: a port that appears after the hub started (the cable plugged in) is opened on a timer,
+/// not only at the next change, so the device gets the snapshot while nothing changes.
+#[test]
+fn a_port_that_appears_later_is_opened_without_a_change() {
+    let mut device = Device::new();
+    let dir = std::env::temp_dir().join(format!("aherald-hud-later-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let link = dir.join("port");
+    let (settings, _) = settings(
+        Some(link.to_string_lossy().into_owned()),
+        Duration::from_secs(60),
+    );
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    // The worker tries, finds no port, and nothing changes after that.
+    std::thread::sleep(Duration::from_millis(300));
+    std::os::unix::fs::symlink(&device.path, &link).unwrap();
+    let snapshot = device.snapshot_with(1, Duration::from_secs(3));
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(hub);
+    assert!(snapshot.is_some(), "the port that appeared was not opened");
+}
+
 /// A port that exists but cannot be used (here a plain file, which is no terminal) is a mistake to
 /// fix, reported once.
 #[test]
