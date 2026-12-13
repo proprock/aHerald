@@ -1092,6 +1092,26 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   wake it, run the Claude Code CLI once, and see no Keychain prompt while the usage card shows the
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
+- [ ] **AH-377 — An old Claude usage answer is shown as current.** No dependencies.
+  Seen on 2026-12-13 (aHerald 0.28.5+6af804a resident on macOS, `[claude.usage] source = "auto"`,
+  aHerald-hud 0.42.12 over USB): at 15:57 CET the Sticky showed Claude 5H 72% remaining "now" and
+  7D 84%, while Claude Desktop showed 2% of 5 h and 18% of the week used. `--raw-output usage
+  --harness claude` held an HTTP 200 answer received 16 h 42 min earlier (28% / 16% used), its
+  five-hour window reset at 01:20 CET. The `Claude Code-credentials` Keychain item was last changed
+  at 15:20 CET on 2026-12-12 and the only `usage.failed` came at 23:20 CET, about 8 hours later:
+  the CLI's token had most likely expired with no CLI run to refresh it, and every poll since
+  failed. The item changed again at 16:04 CET; the resident was restarted at 16:10, its first poll
+  failed, the next brought the current quota (whether the old resident would have caught up was
+  not seen). Three faults: the API path keeps a window past its `resets_at` (the statusLine path in
+  `src/statusline.rs` drops it); an answer never ages out while polls keep failing (the statusLine
+  path stops showing a report after an hour); and `usage.failed` is logged once per run of
+  failures without its cause, so the log could not tell an expired token from a network error.
+  Acceptance, each with a host test on controlled time: a Claude window whose `resets_at` has
+  passed reaches neither the tray, the usage card nor the HUD snapshot; a Claude answer older than
+  an hour with failing polls is shown as unavailable, like the statusLine path, not as current;
+  `usage.failed` names the cause (for example "token expired") and never the token. Then a hand
+  check on macOS with the Sticky, recorded with the versions.
+
 
 - [ ] **AH-374 — The HUD's data soon after its cable is plugged in (left from AH-373).** Depends on
   nothing. Acceptance: with aHerald 0.30.6 resident on Linux and aHerald-hud 0.42.12, plug the
