@@ -613,7 +613,7 @@ P2 tasks run in the listed order; AH-266 goes last.
 Source: `audit-20261116.agents.md` (local, untracked; it lists what was not read). Conventions:
 `AGENTS.md` applies. Test first, with red and green commits. Report each platform as **ran locally**,
 **compiled/tested in CI only**, **checked by hand on hardware** or **not checked**. Suggested order
-(AH-310, AH-306, AH-302 and AH-303 done): AH-311, then AH-304, AH-305, AH-312, AH-308, and the rest
+(AH-310, AH-306, AH-302, AH-303 and AH-311 done): AH-304, AH-305, AH-312, AH-308, and the rest
 when convenient.
 
 - [ ] **AH-304 — Hold a Codex permission card until the request is still open (`[codex] permission_delay_sec`).**
@@ -814,23 +814,6 @@ when convenient.
   must be run again. First confirm with a live auto-mode session that a card can exist for such a call
   (a `PermissionRequest` for a call that cannot prompt). Acceptance: a pure test that the card leaves on its
   call's `PermissionDenied`; the confirmation recorded.
-
-- [ ] **AH-311 — The sound of a new event follows one rule on Windows, macOS and Linux.**
-  Today (by reading): with the usage card open, Windows and macOS start no sound until it closes
-  (`src/windows/resident_overlay.rs:315-322`, `src/mac/resident.rs:736-752`) while Linux plays at once
-  (`src/linux/resident.rs:414`); and a card whose window is suppressed by focus but whose sound is not plays
-  on Windows and Linux but not on macOS when no other card is visible, because macOS returns before
-  `take_unannounced` (`src/mac/resident.rs:753-767`).
-  Rule to implement (the Linux one, which matches "every new event sounds once"): each pass takes the
-  unannounced entries and starts their sounds before any decision about what to draw, unless paused.
-  Put "which sounds start this pass" into one platform-independent function (inputs: paused, the sound
-  switch, playing count, the queue, the Apply + Test sample; output: entries to play and whether to cancel)
-  with pure tests for: usage card selected, no visible card, paused, sound switched off, the preview sample
-  sounding once per visit, and `MAX_SOUNDS`. All three residents call it; this is step 4 of AH-308, done first.
-  Acceptance: the pure tests pass; Linux ran locally; Windows and macOS CI only, plus one manual check each
-  (open the usage card, send `aherald --resident --event error` with a sound configured, hear it).
-  Status: implemented on `feature/AH-311-sound-rule-v2`, rebased on 0.30.6 (pure tests in `tests/api/presenter.rs`, module
-  `announcer`); closes with its CI evidence. The manual checks moved to AH-375.
 
 - [ ] **AH-375 — Manual check of AH-311 on Windows and macOS.**
   Depends on AH-311. With a sound configured for `error`, open the usage card from the tray, run

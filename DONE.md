@@ -3,6 +3,13 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-311 — The sound of a new event follows one rule on Windows, macOS and Linux.** PR #238
+  (merge `b9d28e4`): each pass takes the unannounced entries and starts their sounds before any decision
+  about what to draw, unless paused; the three residents call `presenter::Announcer`, with pure tests in
+  `tests/api/presenter.rs`. Red `d609394`, green `238fc59`. CI passed on Linux, macOS and Windows on
+  2026-12-09 (macOS and Windows **compiled/tested in CI only**); the tests **ran locally** on Linux again
+  on 2026-12-22 with 0.31.8. Left: the manual checks on Windows and macOS (AH-375) and one rule for the
+  end of the Apply + Test preview (AH-376).
 - [x] **AH-379 — Try the HUD's port again whatever the error.** Left from AH-373. Found by the owner
   on 2026-12-22 (Linux, 0.30.6, aHerald-hud `0.42.12+baab1b3`): plugged in again at 10:24:08, the HUD
   said "waiting for aHerald" until an agent event at 10:26:39, as a port that existed but failed to
