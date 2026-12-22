@@ -12,6 +12,9 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 ## [Unreleased]
 
 ### Fixed
+- On Linux and macOS Codex installed with npm under nvm is found when aHerald is started by the
+  desktop, whose `PATH` lacks nvm's directories: Codex quota and session names no longer end in
+  "Codex executable unavailable" (AH-378).
 - A new event sounds at once on Windows and macOS while the usage card is open, instead of after
   it closes. On macOS an event whose card is hidden because its session has focus, but whose sound
   is not, now sounds when no other card is visible. On Windows an Apply + Test sample no longer

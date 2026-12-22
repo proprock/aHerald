@@ -1093,6 +1093,16 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   quota. Acceptance: the result recorded with the macOS, Claude Code and aHerald versions.
 
 
+- [ ] **AH-378 — Find Codex installed under nvm when `PATH` lacks it.** Depends on nothing. Found by
+  the owner on 2026-12-22 (Linux, 0.30.5): a resident started by the desktop said "Codex executable
+  unavailable", because nvm extends `PATH` only in interactive shells. After `PATH` and `Codex.app`,
+  `src/codex_install.rs` now takes npm's native binary under the newest Node in `$NVM_DIR` or `~/.nvm`
+  that has it (Linux and macOS; Windows unchanged). Ran locally on Linux on 2026-12-22: fmt, clippy
+  (also for the Windows target), 1324 tests, doc tests. Live check the same day with codex-cli 0.179.0
+  and no nvm in `PATH`: `--raw-output usage --harness codex` had no answer with `b9d28e4` and the quota
+  with this change, also from the installed resident. Not run locally: the `xvfb-run` extras (not installed).
+  Remains: CI on Linux, macOS and Windows.
+
 - [ ] **AH-374 — The HUD's data soon after its cable is plugged in (left from AH-373).** Depends on
   nothing. Acceptance: with aHerald 0.30.6 resident on Linux and aHerald-hud 0.42.12, plug the
   Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 2 s of
