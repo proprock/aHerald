@@ -613,7 +613,7 @@ P2 tasks run in the listed order; AH-266 goes last.
 Source: `audit-20261116.agents.md` (local, untracked; it lists what was not read). Conventions:
 `AGENTS.md` applies. Test first, with red and green commits. Report each platform as **ran locally**,
 **compiled/tested in CI only**, **checked by hand on hardware** or **not checked**. Suggested order
-(AH-310, AH-306, AH-302 and AH-303 done): AH-311, then AH-304, AH-305, AH-312, AH-308, and the rest
+(AH-310, AH-306, AH-302, AH-303 and AH-311 done): AH-304, AH-305, AH-312, AH-308, and the rest
 when convenient.
 
 - [ ] **AH-304 — Hold a Codex permission card until the request is still open (`[codex] permission_delay_sec`).**
@@ -814,23 +814,6 @@ when convenient.
   must be run again. First confirm with a live auto-mode session that a card can exist for such a call
   (a `PermissionRequest` for a call that cannot prompt). Acceptance: a pure test that the card leaves on its
   call's `PermissionDenied`; the confirmation recorded.
-
-- [ ] **AH-311 — The sound of a new event follows one rule on Windows, macOS and Linux.**
-  Today (by reading): with the usage card open, Windows and macOS start no sound until it closes
-  (`src/windows/resident_overlay.rs:315-322`, `src/mac/resident.rs:736-752`) while Linux plays at once
-  (`src/linux/resident.rs:414`); and a card whose window is suppressed by focus but whose sound is not plays
-  on Windows and Linux but not on macOS when no other card is visible, because macOS returns before
-  `take_unannounced` (`src/mac/resident.rs:753-767`).
-  Rule to implement (the Linux one, which matches "every new event sounds once"): each pass takes the
-  unannounced entries and starts their sounds before any decision about what to draw, unless paused.
-  Put "which sounds start this pass" into one platform-independent function (inputs: paused, the sound
-  switch, playing count, the queue, the Apply + Test sample; output: entries to play and whether to cancel)
-  with pure tests for: usage card selected, no visible card, paused, sound switched off, the preview sample
-  sounding once per visit, and `MAX_SOUNDS`. All three residents call it; this is step 4 of AH-308, done first.
-  Acceptance: the pure tests pass; Linux ran locally; Windows and macOS CI only, plus one manual check each
-  (open the usage card, send `aherald --resident --event error` with a sound configured, hear it).
-  Status: implemented on `feature/AH-311-sound-rule-v2`, rebased on 0.30.6 (pure tests in `tests/api/presenter.rs`, module
-  `announcer`); closes with its CI evidence. The manual checks moved to AH-375.
 
 - [ ] **AH-375 — Manual check of AH-311 on Windows and macOS.**
   Depends on AH-311. With a sound configured for `error`, open the usage card from the tray, run
@@ -1115,16 +1098,15 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
 
 - [ ] **AH-374 — The HUD's data soon after its cable is plugged in (left from AH-373).** Depends on
   nothing. Acceptance: with aHerald 0.30.6 resident on Linux and aHerald-hud 0.42.12, plug the
-  Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 2 s of
-  the port appearing (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
-
-- [ ] **AH-379 — Try the HUD's port again whatever the error.** Left from AH-373. Found by the owner
-  on 2026-12-22 (Linux, 0.30.6, aHerald-hud `0.42.12+baab1b3`): plugged in again at 10:24:08, the HUD
-  said "waiting for aHerald" until an agent event at 10:26:39. A port that exists but fails to open
-  waited for the next change; now it is tried every second, as an absent one, and still reported once.
-  Which error the first try met is not known (likely permissions before udev set them, or ModemManager
-  probing the port). Test `a_port_that_refuses_at_first_is_opened_without_a_change`.
-  Remains: CI on Linux, macOS and Windows; the hand check is AH-374, with this change.
+  Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 3 s of
+  the port appearing, the panel's refresh included (2 s until the owner relaxed it on 2026-12-22) (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
+  Awake: done, **checked by hand on hardware** on 2026-12-22 (Ubuntu, kernel 5.15, aHerald
+  `0.30.6+9550049` with AH-379, aHerald-hud `0.42.12+baab1b3`, no agent event needed): three replugs,
+  `link: usb` 1.0 to 1.1 s after the device's `event: cable`, the panel's full refresh done 2.9 s after
+  it (1.7 s of that is the refresh). With `e3815a7`, before AH-379, one replug the same day had waited
+  2.5 minutes for an agent event.
+  Remains: the same with the Sticky woken by the cable from deep sleep. On 2026-12-22 such a wake
+  panicked (aHerald-hud HUD-091), so read that core dump first.
 
 - [ ] **AH-369 — `--hud-diag` against firmware before HUD-059 (left from AH-367).** Depends on
   nothing. Acceptance: with aHerald-hud 0.35.8 or older on the cable, `aherald --hud-diag diag.json`
