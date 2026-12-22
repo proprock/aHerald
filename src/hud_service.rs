@@ -45,8 +45,7 @@ pub struct Settings {
     pub serial_port: Option<String>,
     pub labels: Labels,
     pub heartbeat: Duration,
-    /// How soon a port that failed to open is tried again: after it on a timer while the port does
-    /// not exist (AH-373), else at the next change after it.
+    /// How soon a port that failed to open is tried again (AH-373, AH-379).
     pub retry: Duration,
     pub names: Names,
     /// Shows a problem the user must fix (a port that cannot be opened).
@@ -771,11 +770,10 @@ fn work(shared: &Shared, settings: Settings) {
                             Err(text),
                         );
                     }
-                    // A port that does not exist is a device not plugged in yet: try again after
-                    // `retry`, so data reaches it soon after the cable comes (AH-373). One that
-                    // fails otherwise waits for the next change.
-                    let absent = error.kind() == std::io::ErrorKind::NotFound;
-                    waker.wait(absent.then_some(settings.retry));
+                    // Try again after `retry` whatever the error, so data reaches the device soon
+                    // after the cable comes (AH-373): a port just plugged in may refuse at first,
+                    // before udev sets its permissions or while another program probes it (AH-379).
+                    waker.wait(Some(settings.retry));
                 }
             }
             continue;

@@ -1098,6 +1098,14 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
   Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 2 s of
   the port appearing (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
 
+- [ ] **AH-379 — Try the HUD's port again whatever the error.** Left from AH-373. Found by the owner
+  on 2026-12-22 (Linux, 0.30.6, aHerald-hud `0.42.12+baab1b3`): plugged in again at 10:24:08, the HUD
+  said "waiting for aHerald" until an agent event at 10:26:39. A port that exists but fails to open
+  waited for the next change; now it is tried every second, as an absent one, and still reported once.
+  Which error the first try met is not known (likely permissions before udev set them, or ModemManager
+  probing the port). Test `a_port_that_refuses_at_first_is_opened_without_a_change`.
+  Remains: CI on Linux, macOS and Windows; the hand check is AH-374, with this change.
+
 - [ ] **AH-369 — `--hud-diag` against firmware before HUD-059 (left from AH-367).** Depends on
   nothing. Acceptance: with aHerald-hud 0.35.8 or older on the cable, `aherald --hud-diag diag.json`
   says at once that the firmware is too old (its hello offers no `diag`), with no wait; recorded

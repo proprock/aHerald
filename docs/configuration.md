@@ -365,8 +365,8 @@ include_session_name = false
   one that runs on Wi-Fi), without a card, also at start and after **Apply** (AH-340), and tried
   again every second, so the device gets its data about a second after the cable comes (AH-373). A
   port that exists but cannot be opened (held by another program, no permission, not a serial
-  device) is shown once as a card, unless the device was already there in this run, and tried again
-  at the next change. A mistyped `serial_port` looks like an unplugged device and raises no card
+  device) is shown once as a card, unless the device was already there in this run, and is also tried
+  again every second (AH-379). A mistyped `serial_port` looks like an unplugged device and raises no card
   either.
 - The device can only read: nothing it sends answers an agent or dismisses a card.
 - **Tray switch (AH-333):** with `[hud]` on, the tray menu has a **HUD** item right after Messenger
