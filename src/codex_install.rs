@@ -1,11 +1,11 @@
 //! Locate an existing native Codex binary without executing package-manager shims.
 use std::{
     ffi::{OsStr, OsString},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
-/// The Codex binary to run: from `PATH`, else the first of `bundles` that exists. `get` is an
-/// environment lookup.
+/// The Codex binary to run: from `PATH`, else the first of `bundles` that exists, else nvm's. `get`
+/// is an environment lookup.
 pub(crate) fn locate_with(
     get: impl Fn(&str) -> Option<OsString>,
     bundles: &[PathBuf],
@@ -13,6 +13,7 @@ pub(crate) fn locate_with(
     get("PATH")
         .and_then(|path| find(&path))
         .or_else(|| find_app_bundle(bundles))
+        .or_else(|| find_in_nvm(&nvm_dir_with(&get)?))
 }
 
 pub(crate) fn locate() -> Option<PathBuf> {
@@ -54,6 +55,57 @@ pub(crate) fn find(path: &OsStr) -> Option<PathBuf> {
     None
 }
 
+/// nvm's directory: `NVM_DIR`, else `<home>/.nvm`; only an absolute one qualifies.
+fn nvm_dir_with(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    get("NVM_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| crate::paths::home_dir_with(get).map(|home| home.join(".nvm")))
+        .filter(|dir| dir.is_absolute())
+}
+
+/// The npm platform package of Codex for this build, and the target its binary is stored under.
+fn npm_platform() -> Option<(&'static str, &'static str)> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some(("codex-linux-x64", "x86_64-unknown-linux-musl")),
+        ("linux", "aarch64") => Some(("codex-linux-arm64", "aarch64-unknown-linux-musl")),
+        ("macos", "x86_64") => Some(("codex-darwin-x64", "x86_64-apple-darwin")),
+        ("macos", "aarch64") => Some(("codex-darwin-arm64", "aarch64-apple-darwin")),
+        _ => None,
+    }
+}
+
+/// Codex installed with npm under nvm, for the newest Node that has it. nvm extends `PATH` only in
+/// interactive shells, so a resident started by the desktop does not see it (AH-378). This is the
+/// native binary, not npm's launcher, which would run with whichever `node` is on `PATH`.
+fn find_in_nvm(nvm: &Path) -> Option<PathBuf> {
+    let (package, target) = npm_platform()?;
+    let mut nodes: Vec<_> = std::fs::read_dir(nvm.join("versions/node"))
+        .ok()?
+        .flatten()
+        .filter_map(|entry| Some((node_version(entry.file_name().to_str()?)?, entry.path())))
+        .collect();
+    nodes.sort_unstable_by(|a, b| b.cmp(a));
+    nodes.into_iter().find_map(|(_, node)| {
+        let scope = node.join("lib/node_modules/@openai");
+        [
+            scope.join("codex/node_modules/@openai").join(package),
+            scope.join(package),
+            scope.join("codex"),
+        ]
+        .into_iter()
+        .map(|dir| dir.join("vendor").join(target).join("bin/codex"))
+        .find(|native| native.is_file())
+    })
+}
+
+/// `v22.3.0` as numbers, so that `v9` sorts before `v22`.
+fn node_version(name: &str) -> Option<[u32; 3]> {
+    let mut parts = name.strip_prefix('v')?.split('.').map(str::parse);
+    let mut next = || parts.next()?.ok();
+    Some([next()?, next()?, next()?])
+}
+
 /// Where the Codex desktop app keeps its bundled CLI on macOS; the app does not put it on
 /// `PATH`. Fixed absolute locations only, never searched for.
 pub(crate) fn app_bundles() -> Vec<PathBuf> {
@@ -80,7 +132,6 @@ mod tests {
     use super::*;
     use std::{
         fs,
-        path::Path,
         sync::atomic::{AtomicUsize, Ordering},
     };
 
