@@ -3,6 +3,17 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-378 — Find Codex installed under nvm when `PATH` lacks it.** Found by the owner on
+  2026-12-22 (Linux, 0.30.5): a resident started by the desktop said "Codex executable unavailable",
+  because nvm extends `PATH` only in interactive shells. PR #241 (merge `1347a33`): after `PATH` and
+  `Codex.app`, `src/codex_install.rs` takes npm's native binary under the newest Node in `$NVM_DIR` or
+  `~/.nvm` that has it (Linux and macOS; Windows unchanged); `docs/privacy.md`. Red `2429ad7`, green
+  `3cce6a5`. Linux, **ran locally** on 2026-12-22: fmt, clippy (also for the Windows target), 1324
+  tests passed, doc tests; the `xvfb-run` extras not run locally (not installed). Live on Linux the
+  same day with codex-cli 0.179.0 and no nvm in `PATH`: `--raw-output usage --harness codex` had no
+  answer with `b9d28e4` and the quota with this change, also from the installed resident. CI passed on
+  Linux, macOS and Windows on 2026-12-22 (macOS and Windows **compiled/tested in CI only**); the
+  macOS MSRV job passed on its fourth run, as GitHub had no macOS runner for the first three.
 - [x] **AH-373 — Open the HUD's serial port soon after it appears.** Found on 2026-12-09 with
   aHerald-hud 0.42.12 (the port opened 22 s and about a minute after the cable came). PR #236: a
   port that does not exist is tried every second (`Settings::retry` 5 s → 1 s); one that exists but
