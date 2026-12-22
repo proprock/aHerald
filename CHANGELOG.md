@@ -11,6 +11,8 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
+## [0.31.8] - 2026-12-22
+
 ### Fixed
 - On Linux and macOS Codex installed with npm under nvm is found when aHerald is started by the
   desktop, whose `PATH` lacks nvm's directories: Codex quota and session names no longer end in
@@ -729,7 +731,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.30.6...HEAD
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.31.8...HEAD
+[0.31.8]: https://github.com/proprock/aHerald/compare/v0.30.6...v0.31.8
 [0.30.6]: https://github.com/proprock/aHerald/compare/v0.30.5...v0.30.6
 [0.30.5]: https://github.com/proprock/aHerald/compare/v0.28.5...v0.30.5
 [0.28.5]: https://github.com/proprock/aHerald/compare/v0.27.3...v0.28.5
