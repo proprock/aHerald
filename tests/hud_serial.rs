@@ -267,6 +267,32 @@ fn a_port_that_appears_later_is_opened_without_a_change() {
     assert!(snapshot.is_some(), "the port that appeared was not opened");
 }
 
+/// A port just plugged in may refuse the first open, for example until udev has set its permissions
+/// or while another program probes it (AH-379).
+#[test]
+fn a_port_that_refuses_at_first_is_opened_without_a_change() {
+    let mut device = Device::new();
+    let dir = std::env::temp_dir().join(format!("aherald-hud-refuses-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = dir.join("port");
+    std::fs::write(&port, b"").unwrap();
+    let (settings, _) = settings(
+        Some(port.to_string_lossy().into_owned()),
+        Duration::from_secs(60),
+    );
+    let hub = Hub::start(settings);
+    hub.observe(&activity("s1"));
+    // The worker tries, is refused, and nothing changes after that.
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::remove_file(&port).unwrap();
+    std::os::unix::fs::symlink(&device.path, &port).unwrap();
+    let snapshot = device.snapshot_with(1, Duration::from_secs(3));
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(hub);
+    assert!(snapshot.is_some(), "the port was not tried again");
+}
+
 /// A port that exists but cannot be used (here a plain file, which is no terminal) is a mistake to
 /// fix, reported once.
 #[test]
