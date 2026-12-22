@@ -3,6 +3,16 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-379 — Try the HUD's port again whatever the error.** Left from AH-373. Found by the owner
+  on 2026-12-22 (Linux, 0.30.6, aHerald-hud `0.42.12+baab1b3`): plugged in again at 10:24:08, the HUD
+  said "waiting for aHerald" until an agent event at 10:26:39, as a port that existed but failed to
+  open waited for the next change. PR #242 (merge `863966f`): it is tried every second, as an
+  absent one, and still reported once; `docs/configuration.md`. The error of that first try is not
+  known. Test `a_port_that_refuses_at_first_is_opened_without_a_change`: red `4de3791`, green
+  `af3f644`. Linux, **ran locally** on 2026-12-22: fmt, clippy, 1322 tests passed, doc tests; the
+  `xvfb-run` extras not run locally (not installed). CI passed on Linux, macOS and Windows the same day
+  (macOS and Windows **compiled/tested in CI only**). Three replugs on the owner's Sticky brought the
+  data back without an agent event; the times are in AH-374, which stays open for the deep-sleep wake.
 - [x] **AH-378 — Find Codex installed under nvm when `PATH` lacks it.** Found by the owner on
   2026-12-22 (Linux, 0.30.5): a resident started by the desktop said "Codex executable unavailable",
   because nvm extends `PATH` only in interactive shells. PR #241 (merge `1347a33`): after `PATH` and
