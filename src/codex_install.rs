@@ -1,5 +1,23 @@
 //! Locate an existing native Codex binary without executing package-manager shims.
-use std::{ffi::OsStr, path::PathBuf};
+use std::{
+    ffi::{OsStr, OsString},
+    path::PathBuf,
+};
+
+/// The Codex binary to run: from `PATH`, else the first of `bundles` that exists. `get` is an
+/// environment lookup.
+pub(crate) fn locate_with(
+    get: impl Fn(&str) -> Option<OsString>,
+    bundles: &[PathBuf],
+) -> Option<PathBuf> {
+    get("PATH")
+        .and_then(|path| find(&path))
+        .or_else(|| find_app_bundle(bundles))
+}
+
+pub(crate) fn locate() -> Option<PathBuf> {
+    locate_with(|name| std::env::var_os(name), &app_bundles())
+}
 
 pub(crate) fn find(path: &OsStr) -> Option<PathBuf> {
     // Do not search the working directory or relative PATH entries: hooks can run
