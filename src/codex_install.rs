@@ -202,4 +202,77 @@ mod tests {
             assert_eq!(find(&install.path(&["npm prefix"])), None);
         }
     }
+
+    /// The platform package and target of this build, as npm names them.
+    #[cfg(unix)]
+    fn nvm_native(node: &str) -> String {
+        let (os, target) = if cfg!(target_os = "macos") {
+            ("darwin", "apple-darwin")
+        } else {
+            ("linux", "unknown-linux-musl")
+        };
+        let (cpu, arch) = if cfg!(target_arch = "aarch64") {
+            ("arm64", "aarch64")
+        } else {
+            ("x64", "x86_64")
+        };
+        format!(
+            "versions/node/{node}/lib/node_modules/@openai/codex/node_modules/@openai/codex-{os}-{cpu}/vendor/{arch}-{target}/bin/codex"
+        )
+    }
+    #[cfg(unix)]
+    fn env(vars: Vec<(&'static str, OsString)>) -> impl Fn(&str) -> Option<OsString> {
+        move |name| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone())
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn nvm_in_the_home_directory_is_searched_when_path_has_no_codex() {
+        let install = Installation::new();
+        let native = install.file(&format!("home/.nvm/{}", nvm_native("v22.22.3")));
+        let get = env(vec![
+            ("PATH", install.path(&["empty"])),
+            ("HOME", install.0.join("home").into()),
+        ]);
+        assert_eq!(locate_with(get, &[]), Some(native));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn nvm_dir_wins_over_home_and_the_newest_node_with_codex_is_used() {
+        let install = Installation::new();
+        install.file(&format!("home/.nvm/{}", nvm_native("v24.0.0")));
+        install.file(&format!("nvm/{}", nvm_native("v9.11.2")));
+        let native = install.file(&format!("nvm/{}", nvm_native("v22.3.0")));
+        install.file("nvm/versions/node/v23.0.0/bin/node");
+        let get = env(vec![
+            ("HOME", install.0.join("home").into()),
+            ("NVM_DIR", install.0.join("nvm").into()),
+        ]);
+        assert_eq!(locate_with(get, &[]), Some(native));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn path_and_the_app_bundle_precede_nvm() {
+        let install = Installation::new();
+        install.file(&format!("home/.nvm/{}", nvm_native("v22.22.3")));
+        let on_path = install.file("bin/codex");
+        let bundle = install.file("Codex.app/Contents/Resources/codex");
+        let home: OsString = install.0.join("home").into();
+        let get = env(vec![
+            ("PATH", install.path(&["bin"])),
+            ("HOME", home.clone()),
+        ]);
+        assert_eq!(
+            locate_with(get, std::slice::from_ref(&bundle)),
+            Some(on_path)
+        );
+        let get = env(vec![("HOME", home)]);
+        assert_eq!(
+            locate_with(get, std::slice::from_ref(&bundle)),
+            Some(bundle)
+        );
+    }
 }
