@@ -1115,8 +1115,8 @@ Claude Desktop sessions had no session name. The owner agreed to read the item t
 
 - [ ] **AH-374 — The HUD's data soon after its cable is plugged in (left from AH-373).** Depends on
   nothing. Acceptance: with aHerald 0.30.6 resident on Linux and aHerald-hud 0.42.12, plug the
-  Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 2 s of
-  the port appearing (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
+  Sticky in (awake, and woken by the cable from deep sleep): data on the panel within about 3 s of
+  the port appearing, the panel's refresh included (2 s until the owner relaxed it on 2026-12-22) (`journalctl -k`, the device's `--hud-log`); recorded with the OS and versions.
   Awake: done, **checked by hand on hardware** on 2026-12-22 (Ubuntu, kernel 5.15, aHerald
   `0.30.6+9550049` with AH-379, aHerald-hud `0.42.12+baab1b3`, no agent event needed): three replugs,
   `link: usb` 1.0 to 1.1 s after the device's `event: cable`, the panel's full refresh done 2.9 s after
