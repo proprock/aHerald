@@ -11,7 +11,11 @@ publishes that section as the notes. The full procedure is in `RELEASE.md`.
 
 ## [Unreleased]
 
-## [0.31.8] - 2026-12-22
+## [0.31.9] - 2027-01-01
+
+### Security
+- Update the Linux D-Bus dependencies to zbus 5.19.3 and zvariant 5.15.3 to fix
+  RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741 and RUSTSEC-2026-0752 (AH-380).
 
 ### Fixed
 - On Linux and macOS Codex installed with npm under nvm is found when aHerald is started by the
@@ -731,8 +735,8 @@ configuration work.
   the notification service does not run there yet (AH-062 onward). Unix IPC isolates
   by user id only; there is no logon-session equivalent.
 
-[Unreleased]: https://github.com/proprock/aHerald/compare/v0.31.8...HEAD
-[0.31.8]: https://github.com/proprock/aHerald/compare/v0.30.6...v0.31.8
+[Unreleased]: https://github.com/proprock/aHerald/compare/v0.31.9...HEAD
+[0.31.9]: https://github.com/proprock/aHerald/compare/v0.30.6...v0.31.9
 [0.30.6]: https://github.com/proprock/aHerald/compare/v0.30.5...v0.30.6
 [0.30.5]: https://github.com/proprock/aHerald/compare/v0.28.5...v0.30.5
 [0.28.5]: https://github.com/proprock/aHerald/compare/v0.27.3...v0.28.5

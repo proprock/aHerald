@@ -3,6 +3,13 @@
 Tasks moved here from TODO.md after every deliverable and acceptance criterion
 passed. Open follow-ups and deferred items stay in TODO.md under new IDs.
 
+- [x] **AH-380 — Update the Linux D-Bus dependencies for four RustSec advisories.**
+  Done 2027-01-01 in [PR #246](https://github.com/proprock/aHerald/pull/246). Updated
+  zbus to 5.19.3 and zvariant to 5.15.3 to address RUSTSEC-2026-0724, RUSTSEC-2026-0740,
+  RUSTSEC-2026-0741 and RUSTSEC-2026-0752. Ran `cargo deny --all-features check advisories
+  licenses bans sources` locally and in [CI](https://github.com/proprock/aHerald/actions/runs/53117072021).
+  The Rust 1.88 builds, platform tests and CI gate passed on Windows, macOS and Linux.
+
 - [x] **AH-311 — The sound of a new event follows one rule on Windows, macOS and Linux.** PR #238
   (merge `b9d28e4`): each pass takes the unannounced entries and starts their sounds before any decision
   about what to draw, unless paused; the three residents call `presenter::Announcer`, with pure tests in
